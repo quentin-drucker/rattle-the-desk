@@ -224,3 +224,12 @@ test('a held magnet gathers coins', async () => {
   hold(sim, toward(c.x, 1.4, m.home.p.z), 1.5);
   assert.ok(of(sim, 'coin').filter(k => k.p.y > 0.7).length >= 3);
 });
+
+test('smashing far more than the desk can hold clears old pieces safely', async () => {
+  const sim = await createSim(undefined, table('tea'));
+  for (let i = 0; i < 24; i++) sim.add(i % 2 ? 'vase' : 'pig', { x: -3 + (i % 6), y: 5 + i * 0.4, z: 1 + (i % 3) });
+  run(sim, 2);
+  sim.blast(new Vector3(0, 0.3, 1.5));
+  run(sim, 2);
+  assert.ok([...sim.items].filter(i => i.debris).length <= 175);
+});

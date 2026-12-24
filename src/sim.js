@@ -54,6 +54,7 @@ function arrange({ fixtures: f, button }) {
   for (const [o, k] of [[CRADLE, 'cradle'], [DISC, 'disc'], [TOTEM, 'totem'], [CANNON, 'cannon'], [TRAMPOLINE, 'trampoline']]) if (f[k]) { o.x = f[k].x; o.z = f[k].z; }
 }
 
+const RUBBLE = 0x0002fffd; // shards hit everything except each other: piles of them were most of the physics cost
 function shapesFor(h) {
   const C = RAPIER.ColliderDesc;
   const rounded = (x, y, z, r = 0.03) => C.roundCuboid(x / 2 - r, y / 2 - r, z / 2 - r, r);
@@ -86,7 +87,7 @@ function shapesFor(h) {
     case 'coin': return [C.cylinder(COIN.h / 2, COIN.r).setDensity(4).setFriction(0.4).setRestitution(0.3)];
     case 'balloon': return [C.ball(0.5).setDensity(0.12).setFriction(0.3).setRestitution(0.8)];
     case 'magnet': return [rounded(0.84, 0.34, 0.24).setTranslation(0, 0.22, 0), rounded(0.26, 0.5, 0.24).setTranslation(-0.29, -0.16, 0), rounded(0.26, 0.5, 0.24).setTranslation(0.29, -0.16, 0)].map(c => c.setDensity(1.5).setFriction(0.6).setRestitution(0.1));
-    case 'shard': return [(C.convexHull(new Float32Array(h.faces.flatMap(f => f.pts.flatMap(p => [p.x, p.y, p.z])))) ?? C.ball(0.05)).setDensity(0.9).setFriction(0.6).setRestitution(0.2)];
+    case 'shard': return [(C.convexHull(new Float32Array(h.faces.flatMap(f => f.pts.flatMap(p => [p.x, p.y, p.z])))) ?? C.ball(0.05)).setCollisionGroups(RUBBLE).setDensity(0.9).setFriction(0.6).setRestitution(0.2)];
     // Weightless shell; the mass sits low in the belly, which is what makes it stand back up.
     case 'roly': return [
       C.ball(0.6).setDensity(0).setFriction(0.9).setRestitution(0.3),
@@ -286,6 +287,10 @@ export async function createSim(emit = () => {}, plan = table()) {
     }
   };
   const breaks = (it, blast) => CHINA[it.kind] && sim.rules.fragile !== 'off' ? CHINA[it.kind] : WOOD[it.kind] && sim.rules.fragile === 'all' ? WOOD[it.kind] * (blast ? 0.6 : 1) : Infinity;
+  let most = 140; // pieces kept; the oldest go first
+  const crumbling = []; // breaks waiting their turn, so a big blast is spread over several steps
+  const prune = () => { for (const old of debris().slice(0, -most)) remove(old); };
+  sim.ease = () => { most = Math.max(40, most - 2); prune(); }; // for when the machine cannot keep up
   const debris = () => [...items].filter(it => it.debris);
   sim.smash = (it, from = null, force = 4) => {
     if (it.broken || !items.has(it)) return;
@@ -322,7 +327,7 @@ export async function createSim(emit = () => {}, plan = table()) {
       const solids = solidOf(it), n = { plate: 9, block: 8, drum: 8, pin: 5, domino: 4, plank: 6 }[it.kind] ?? 3;
       for (const s of solids) for (const c of shatter(s, n, hit)) throwOut({ kind: 'shard', of: it, faces: c.faces, size: c.size }, c.at);
     }
-    for (const old of debris().slice(0, -170)) remove(old);
+    prune();
     emit('break', { item: it, at, force });
     if (it.extra) remove(it);
   };
@@ -331,13 +336,13 @@ export async function createSim(emit = () => {}, plan = table()) {
   sim.light = (it, time = 2) => { if (it.kind === 'bomb' && !it.broken && it.fuse == null) { it.fuse = time; emit('fuse', { item: it }); } };
   sim.blast = (at, power = 1, reach = 5.2) => {
     for (const it of [...items]) {
-      if (it.broken || it.fly || it.tube || !it.body.isEnabled()) continue;
+      if (it.broken || !items.has(it) || it.fly || it.tube || !it.body.isEnabled()) continue;
       const d = v1.copy(it.body.translation()).sub(at), dist = d.length(), k = 1 - dist / reach;
       if (k <= 0) continue;
       if (it.kind === 'bomb') sim.light(it, 0.12 + dist * 0.06);
       if (it.kind === 'balloon' && k > 0.35) { sim.smash(it); continue; }
       const dv = 21 * power * k * k + 2 * k;
-      if (dv > breaks(it, true)) { sim.smash(it, at.clone(), 4 + dv * 0.5); continue; }
+      if (dv > breaks(it, true)) { crumbling.push([it, at.clone(), 4 + dv * 0.5]); continue; }
       d.y += 0.5 + dist * 0.25;
       d.normalize().multiplyScalar(it.kind === 'roly' || it.kind === 'ball' ? dv * 0.75 : dv);
       const v = it.body.linvel();
@@ -732,9 +737,10 @@ export async function createSim(emit = () => {}, plan = table()) {
       }
     });
 
+    for (const job of crumbling.splice(0, 2)) if (!job[0].fly) sim.smash(...job);
     let rolling = 0;
     for (const it of [...items]) {
-      if (it.broken) continue;
+      if (it.broken || !items.has(it)) continue; // an earlier break this step may have cleared it away
       if (it.fuse != null) {
         it.fuse -= STEP;
         if (it.fuse <= 0) { const at = it.p.clone(); sim.smash(it); sim.blast(at); continue; }
@@ -771,7 +777,7 @@ export async function createSim(emit = () => {}, plan = table()) {
           it.quiet = sim.time + 0.06;
           emit('hit', { item: it, speed: jolt });
         }
-        if (jolt > breaks(it) && sim.time > 0.4 && sim.held?.item !== it) { sim.smash(it, null, Math.min(7, 1.5 + jolt * 0.3)); continue; }
+        if (jolt > breaks(it) && sim.time > 0.4 && sim.held?.item !== it) { crumbling.push([it, null, Math.min(7, 1.5 + jolt * 0.3)]); continue; }
         if (it.kind === 'jelly' && jolt > 0.4) {
           it.axis.copy(v2).normalize();
           it.squashV += Math.min(jolt, 12) * 0.9;

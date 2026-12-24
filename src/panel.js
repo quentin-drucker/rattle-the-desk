@@ -3,6 +3,8 @@ import { TEMPLATES, table, WALLPAPERS, WALL_COLORS, TOPS, PAINT_SETS, MOODS } fr
 import { PALETTES } from './looks.js';
 import { wallpaper, DESKTOPS } from './room.js';
 
+// Inside someone else's frame the address is not one a friend could open, so share the public site.
+const share = () => self === top ? location.href : `https://quentin-drucker.github.io/rattle-the-desk/${location.hash}`;
 export const TOYS = { block: 'Block', drum: 'Drum', arch: 'Arch', wedge: 'Roof', plank: 'Plank', domino: 'Domino', marble: 'Marble', jelly: 'Jelly', roly: 'Roly-poly', ball: 'Bowling ball', pin: 'Pin', vase: 'Vase', plate: 'Plate', pig: 'Piggy bank', bomb: 'Bomb', balloon: 'Balloon', coin: 'Coin', magnet: 'Magnet' };
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const cap = s => s[0].toUpperCase() + s.slice(1);
@@ -57,7 +59,7 @@ export function createPanel(root, { state, act, thumb }) {
   const pages = {
     Tables() {
       const name = el('p', { className: 'name' }), link = el('button', { type: 'button', className: 'plain', textContent: 'Copy link' });
-      link.onclick = async () => { try { await navigator.clipboard.writeText(location.href); link.textContent = 'Copied'; } catch { link.textContent = 'Copy it from the address bar'; } setTimeout(() => { link.textContent = 'Copy link'; }, 1800); };
+      link.onclick = async () => { try { await navigator.clipboard.writeText(share()); link.textContent = 'Copied'; } catch { link.textContent = 'Could not copy'; } setTimeout(() => { link.textContent = 'Copy link'; }, 1800); };
       refresh.push(() => { name.textContent = state.name; });
       return [
         el('button', { type: 'button', className: 'big', textContent: 'Surprise me', onclick: act.surprise }),

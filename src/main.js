@@ -201,6 +201,7 @@ async function start() {
     put(f.mat, () => mat = looks.tileMat(MAT, STACK)); put(f.cannon, () => gun = looks.cannon(CANNON)); put(f.trampoline, () => tramp = looks.trampoline(TRAMPOLINE));
     put(1, () => button = looks.bigButton(BUTTON)); put(1, () => lamp = looks.lamp(LAMP)); put(1, () => lava = room.lavaLamp()); put(1, () => strings = room.stringLights()); put(1, () => mirror = room.discoBall());
     wall = swap(null, room.wall(state.look.wall, state.look.color)); top = swap(null, room.desk(state.look.top));
+    stage.add(looks.warmUp());
     if (mat) { showNext(); mat.next.scale.setScalar(1); }
     for (const it of sim.items) addView(it);
     showLamps(); sim.setRules(state.rules);
@@ -213,7 +214,7 @@ async function start() {
     renderer.render(scene, camera);
     if (old) scrapAll(old); // only now, so the new table can reuse the compiled shaders
     clean();
-    history.replaceState(null, '', `#${state.id}`);
+    location.replace(`#${state.id}`);
     save(); panel.update();
     prev = performance.now(); debt = 0; busy = false;
     quietUntil = prev + 300;
@@ -514,7 +515,9 @@ async function start() {
     // A bang holds the moment for a few frames before everything flies.
     freeze = Math.max(0, freeze - dt);
     debt += dt * (freeze > 0 ? 0.06 : state.rules.slow ? 0.3 : 1);
-    while (debt >= STEP) { sim.step(); debt -= STEP; }
+    // If physics cannot keep up, let time run slow. Chasing it would only make the next frame later still.
+    const until = performance.now() + 9;
+    while (debt >= STEP) { sim.step(); debt -= STEP; if (debt >= STEP && performance.now() > until) { debt = 0; sim.ease(); } }
     const alpha = debt / STEP;
 
     for (const it of sim.items) if (!views.has(it)) addView(it);

@@ -240,7 +240,6 @@ const vaseMat = once(i => { const [bg, fg, dot] = [[CREAM, COBALT, TOMATO], [TOM
   }) }); });
 const plateGeo = once(() => lathe([[0.0001, -0.045], [0.26, -0.045], [0.32, -0.02], [0.5, 0.03], [0.52, 0.045], [0.48, 0.04], [0.3, -0.005], [0.0001, -0.012]]));
 const plateMat = once(c => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.2, clearcoat: 1, side: THREE.DoubleSide }));
-const china = c => plateMat(c);
 const pinMat = once(() => new THREE.MeshPhysicalMaterial({ roughness: 0.22, clearcoat: 1, map: paint(64, 512, (g, w, h) => { g.fillStyle = '#fbf6ea'; g.fillRect(0, 0, w, h); g.fillStyle = TOMATO; g.fillRect(0, h * 0.2, w, 20); g.fillRect(0, h * 0.27, w, 20); }) }));
 const pinGeo = once(() => { const g = lathe([[0.0001, -0.5], ...smooth(PIN), [0.0001, 0.51]]), p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < p.count; i++) uv.setY(i, p.getY(i) + 0.5); return g; });
 const ballMat = once(i => new THREE.MeshPhysicalMaterial({ roughness: 0.08, clearcoat: 1, map: paint(1024, 512, (g, w, h) => {
@@ -281,7 +280,6 @@ function magnet() {
   for (const k of [-1, 1]) g.add(mesh(boxGeo(0.26, 0.22, 0.24, 0.02), metal('#dfe3ea', 0.2), k * 0.29, -0.3, 0));
   return g;
 }
-const insides = once(kind => new THREE.MeshStandardMaterial({ color: kind === 'china' ? '#fffaf0' : '#e8c896', roughness: kind === 'china' ? 0.5 : 0.95 }));
 function shardColor(of) {
   const i = of.index ?? 0;
   switch (of.kind) {
@@ -295,19 +293,27 @@ function shardColor(of) {
     default: return PAINTS[(i + { drum: 2, arch: 1 }[of.kind] | 0) % 5];
   }
 }
-function shard(item) {
-  const pos = [], groups = [[], []];
-  for (const f of item.faces) for (let i = 1; i + 1 < f.pts.length; i++) groups[+f.cut].push(f.pts[0], f.pts[i], f.pts[i + 1]);
+// Skin and raw inside are vertex colors, so each piece is a single draw.
+const shardMat = once(fine => new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: fine ? 0.25 : 0.55, clearcoat: fine ? 0.8 : 0.2, side: THREE.DoubleSide }));
+// Two crumbs hidden inside the desk, so the first real break does not wait for a shader to compile.
+export const warmUp = () => group(...[true, false].map(fine => {
   const geo = new THREE.BufferGeometry();
-  groups.forEach((g, k) => { geo.addGroup(pos.length / 3, g.length, k); for (const p of g) pos.push(p.x, p.y, p.z); });
+  for (const k of ['position', 'color', 'normal']) geo.setAttribute(k, new THREE.Float32BufferAttribute([0, 0, 0, 0.01, 0, 0, 0, 0.01, 0], 3));
+  return mesh(geo, shardMat(fine), 0, -0.25, 0);
+}));
+function shard(item) {
+  const fine = ['vase', 'plate', 'pig', 'pin'].includes(item.of.kind), pos = [], col = [];
+  const paints = [shardColor(item.of), fine ? '#fffaf0' : '#e8c896'].map(c => new THREE.Color(c));
+  for (const f of item.faces) for (let i = 1; i + 1 < f.pts.length; i++) for (const p of [f.pts[0], f.pts[i], f.pts[i + 1]]) { const c = paints[+f.cut]; pos.push(p.x, p.y, p.z); col.push(c.r, c.g, c.b); }
+  const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   geo.computeVertexNormals();
-  const fine = ['vase', 'plate', 'pig', 'pin'].includes(item.of.kind), out = fine ? china(shardColor(item.of)) : chip(shardColor(item.of));
-  const m = mesh(geo, [out, insides(fine ? 'china' : 'wood')]);
+  const m = mesh(geo, shardMat(fine));
+  m.castShadow = item.size > 0.13; // crumbs do not need a shadow of their own
   m.userData.own = geo;
   return m;
 }
-const chip = once(c => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.42, clearcoat: 0.35, side: THREE.DoubleSide }));
 
 export function toy(item) {
   const i = item.index ?? 0;
