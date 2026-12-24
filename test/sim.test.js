@@ -59,19 +59,50 @@ test('roly-polies stand back up', async () => {
   assert.ok(up(r) > 0.97, `still leaning ${up(r)}`);
 });
 
-test('a carried block hovers over the wall and stacks where it is dropped', async () => {
+const EYE = new Vector3(0, 13, 18);
+const toward = (...p) => new Vector3(...p).sub(EYE).normalize();
+const hold = (sim, dir, s = 0.8, slide) => { for (let i = 0; i < s / STEP; i++) { sim.carry(EYE, dir, slide); sim.step(); } };
+
+test('a held toy follows the cursor up, down and sideways', async () => {
   const sim = await createSim();
   run(sim, 0.3);
-  const drum = of(sim, 'drum')[0], wedge = of(sim, 'wedge')[0];
-  const block = of(sim, 'block').find(b => b.text === 'R');
-  sim.grab(block);
-  const from = new Vector3(0, 9, 14);
-  const dir = new Vector3(3.9, 0.6, -0.3).sub(from).normalize();
-  for (let i = 0; i < 1.5 / STEP; i++) { sim.carry(from, dir); sim.step(); }
+  const ball = of(sim, 'jelly')[0], { x, y, z } = ball.p;
+  sim.grab(ball, EYE, toward(x, y, z), new Vector3(0, -0.6, -1));
+  hold(sim, toward(x, 3, z));
+  assert.ok(Math.abs(ball.p.y - 3) < 0.1 && Math.abs(ball.p.z - z) < 0.1 && Math.abs(ball.p.x - x) < 0.1, `up went to ${ball.p.toArray()}`);
+  hold(sim, toward(x + 1.5, 3, z));
+  assert.ok(Math.abs(ball.p.x - x - 1.5) < 0.1 && Math.abs(ball.p.z - z) < 0.1);
+  hold(sim, toward(x, 0.6, z + 1)); // below the desk line: comes forward
+  assert.ok(ball.p.z > z + 0.7 && ball.p.y < 0.75, `down went to ${ball.p.toArray()}`);
+  hold(sim, toward(x, 3, z)); // and the trip is reversible
+  assert.ok(Math.abs(ball.p.z - z) < 0.1);
+  sim.push(1);
+  hold(sim, toward(x, 3, z));
+  assert.ok(ball.p.z < z - 0.7, `push went to ${ball.p.toArray()}`);
+});
+
+test('a flick upward throws into the scene', async () => {
+  const sim = await createSim();
+  run(sim, 0.3);
+  const ball = of(sim, 'jelly')[0], { x, y, z } = ball.p;
+  sim.grab(ball, EYE, toward(x, y, z), new Vector3(0, -0.6, -1));
+  for (let i = 0; i < 14; i++) { sim.carry(EYE, toward(x, y + i * 0.2, z)); sim.step(); }
+  sim.release();
+  assert.ok(ball.body.linvel().z < -2, `z speed ${ball.body.linvel().z}`);
+});
+
+test('a carried block stacks where it is let go', async () => {
+  const sim = await createSim();
+  run(sim, 0.3);
+  const blocks = of(sim, 'block'), r = blocks.find(b => b.text === 'R'), e = blocks.find(b => b.text === 'E' && b.p.y > 1);
+  sim.grab(r, EYE, toward(r.p.x, r.p.y, r.p.z), new Vector3(0, -0.6, -1));
+  hold(sim, toward(r.p.x, 2.6, r.home.p.z));
+  hold(sim, toward(e.p.x, 2.6, r.home.p.z), 1.2);
+  assert.ok(Math.abs(sim.below() - 1.6) < 0.05);
   sim.release();
   run(sim, 2);
-  assert.ok(up(block) > 0.99 && Math.abs(block.p.y - 0.4) < 0.05, `landed at ${block.p.toArray()}`);
-  assert.ok(drum.p.distanceTo(drum.home.p) < 0.1 && wedge.p.distanceTo(wedge.home.p) < 0.1);
+  assert.ok(up(r) > 0.99 && Math.abs(r.p.y - 2) < 0.05, `landed at ${r.p.toArray()}`);
+  assert.ok(e.p.distanceTo(e.home.p) < 0.1);
 });
 
 test('rattling, dropping and tidying always puts the desk back', async () => {

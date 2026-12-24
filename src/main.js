@@ -57,6 +57,10 @@ async function start() {
     wob = looks.wobbler(TOTEM), button = looks.bigButton(BUTTON), lamp = looks.lamp(LAMP), mat = looks.tileMat(MAT, STACK);
   scene.add(looks.desk(DESK), looks.wall(WALL_Z), ...[stairs, tray, cradle, disc, wob, button, lamp, mat].map(o => o.g));
 
+  const landing = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: looks.CREAM, transparent: true, opacity: 0.85, depthWrite: false }));
+  landing.visible = false;
+  scene.add(landing);
+
   // ---- paper scraps for the big moments ----
   const SCRAPS = 140, scraps = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.13, 0.17), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.9 }), SCRAPS);
   scraps.frustumCulled = false;
@@ -135,7 +139,7 @@ async function start() {
 
   // ---- hands ----
   const HINTS = {
-    block: 'Drag it. Scroll to turn it', domino: 'Give it a poke', marble: 'Drop me on the stairs', jelly: 'Squishy. Throw it', drum: 'Drag it, stack it', arch: 'Drag it, stack it', wedge: 'Drag it, stack it',
+    block: 'Drag it. Q and E turn it', domino: 'Give it a poke', marble: 'Drop me on the stairs', jelly: 'Squishy. Throw it', drum: 'Drag it, stack it', arch: 'Drag it, stack it', wedge: 'Drag it, stack it',
     roly: 'Try knocking me down', meeple: 'Tap to hop onto your last tile', ball: 'Pull back and let go', disc: 'Give it a spin', totem: 'Bend me back and let go', button: 'Hold it down, then let go',
     pump: 'Send a marble up', cell: 'Tap a square to lay a tile', laid: 'Tap to turn the tile', stack: 'Tap to clear the tiles', lamp: 'Click for lights',
   };
@@ -167,7 +171,7 @@ async function start() {
     if (pointers.size === 2 && act?.kind === 'look') { const [a, b] = pointers.values(); pinch = Math.hypot(a.x - b.x, a.y - b.y); return; }
     if (act || sim.tidying) return;
     const r = ray(e), { tag, point } = sim.pick(r.origin, r.direction, e.pointerType === 'touch' ? 0.3 : 0.1);
-    act = { kind: tag?.type ?? 'look', tag, point, dir: r.direction.clone(), id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now(), moved: 0 };
+    act = { kind: tag?.type ?? 'look', tag, point, origin: r.origin.clone(), dir: r.direction.clone(), touch: e.pointerType === 'touch', id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now(), moved: 0 };
     const name = nameOf(tag);
     if (tag) sound.play('pick', { x: point.x });
     if (act.kind === 'ball') sim.pullBall(tag.i, sim.ballPos(tag.i, sim.balls[tag.i].a).x);
@@ -187,13 +191,13 @@ async function start() {
       const [a, b] = pointers.values(), d = Math.hypot(a.x - b.x, a.y - b.y);
       look.zoomT = clamp(look.zoomT * pinch / d, 0.45, 1.15); pinch = d; return;
     }
+    if (sim.held && e.pointerId !== act.id) { sim.push(-dy * 0.02); learnedDepth(); return; } // second finger
     if (e.pointerId !== act.id) return;
     act.moved += Math.hypot(dx, dy);
     act.last = e;
     const r = ray(e);
     if (act.kind === 'item' && !sim.held && act.moved > 5) lift();
-    if (act.kind === 'item') sim.carry(r.origin, r.direction);
-    else if (act.kind === 'ball' && onPlane(r, FRONT, V(0, 0, CRADLE.z))) { sim.pullBall(act.tag.i, hitAt.x); learned.add('ball'); }
+    if (act.kind === 'ball' && onPlane(r, FRONT, V(0, 0, CRADLE.z))) { sim.pullBall(act.tag.i, hitAt.x); learned.add('ball'); }
     else if (act.kind === 'totem' && onPlane(r, UP, V(0, clamp(act.point.y, 0.6, 2.4), 0))) { sim.leanTotem(hitAt.x, hitAt.z); learned.add('totem'); }
     else if (act.kind === 'disc') {
       const a = discAngle(r), now = performance.now();
@@ -214,15 +218,19 @@ async function start() {
   function lift() {
     const { item } = act.tag;
     if (!sim.items.has(item) || item.tube || item.fly) return;
-    sim.grab(item);
+    sim.grab(item, act.origin, act.dir, camera.getWorldDirection(V()));
     learned.add(item.kind);
+    if (!depthKnown) { $('hello').textContent = act.touch ? 'Slide a second finger to push it back or pull it closer' : 'Scroll to push it back or pull it closer'; $('hello').classList.remove('gone'); }
   }
+  let depthKnown = false;
+  const learnedDepth = () => { depthKnown = true; $('hello').classList.add('gone'); };
   function letGo(e, cancelled) {
     pointers.delete(e.pointerId);
     if (!act || e.pointerId !== act.id) return;
     const a = act, tap = a.moved < 7 && performance.now() - a.at < 320 && !cancelled;
     act = null;
     canvas.style.cursor = '';
+    $('hello').classList.add('gone');
     if (a.kind === 'item') {
       if (sim.held) sim.release();
       else if (tap && sim.items.has(a.tag.item) && !a.tag.item.tube) {
@@ -247,7 +255,7 @@ async function start() {
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   canvas.addEventListener('wheel', e => {
     e.preventDefault();
-    if (sim.held) { sim.turn(Math.sign(e.deltaY) * Math.PI / 12); sound.play('tick', { x: sim.held.item.p.x }); return; }
+    if (sim.held) { sim.push(clamp(-(e.deltaY || e.deltaX) * 0.005, -0.6, 0.6)); learnedDepth(); return; }
     look.zoomT = clamp(look.zoomT * Math.exp(e.deltaY * 0.0011), 0.45, 1.15);
     if (look.zoomT > 0.85 && !narrow) look.panT *= 0.7;
   }, { passive: false });
@@ -313,7 +321,15 @@ async function start() {
     }
     prev = now;
 
-    if (act?.kind === 'item' && !sim.held && !sim.tidying && performance.now() - act.at > 170) { lift(); const r = ray(act.last ?? { clientX: act.x, clientY: act.y }); sim.carry(r.origin, r.direction); }
+    if (act?.kind === 'item' && !sim.held && !sim.tidying && performance.now() - act.at > 170) lift();
+    if (sim.held && act) {
+      const r = ray(act.last ?? { clientX: act.x, clientY: act.y });
+      sim.carry(r.origin, r.direction, act.last?.shiftKey);
+      // A ring marks the landing spot, since height hides depth.
+      const y = sim.below(), { p, half } = sim.held.item;
+      landing.visible = y != null && p.y - half - y > 0.22;
+      if (landing.visible) { landing.position.set(p.x, y + 0.02, p.z); landing.scale.setScalar(half * (1 + 0.04 * Math.sin(t * 6))); }
+    } else landing.visible = false;
     if (act?.kind === 'disc' && performance.now() - act.spinAt > 80) sim.spin = 0;
     debt += dt;
     while (debt >= STEP) { sim.step(); debt -= STEP; }

@@ -24,9 +24,12 @@ A desk full of physical toys to poke, stack, spin and rattle. There is nothing t
 
 | Do this | To |
 |---|---|
-| Drag a toy | Pick it up, and throw it if you let go while moving |
+| Drag a toy | Pick it up: up on screen is up in the air. A ring shows where it will land |
+| Let go while moving | Throw it. A quick flick upward throws it into the desk |
+| Scroll, or slide a second finger, while holding a toy | Push it back or pull it closer |
+| Shift while dragging | Slide it across the desk at the same height |
 | Tap a toy | Poke it |
-| Scroll, or Q and E, while holding a toy | Turn it |
+| Q and E while holding a toy | Turn it |
 | Drag the desk, scroll or pinch | Look around and move closer |
 | Space | Rattle the desk |
 | T, N, L, M | Tidy up, drop a toy, switch the lights, send a marble up |

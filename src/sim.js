@@ -261,27 +261,44 @@ export async function createSim(emit = () => {}) {
     }
     return q;
   }
-  sim.grab = item => {
+  // A held toy moves on an upright sheet facing the viewer, so up on screen is up in the air.
+  sim.grab = (item, origin, dir, view = dir) => {
     item.hop = null;
     item.body.wakeUp();
-    sim.held = { item, target: item.p.clone(), pose: carryPose(item) };
-    sim.held.target.y += 0.3;
+    const face = new Vector3(view.x, 0, view.z).normalize();
+    const reach = v1.copy(item.p).sub(origin).dot(face) / dir.dot(face);
+    const h = { item, target: item.p.clone(), pose: carryPose(item), face, anchor: item.p.clone(), offset: new Vector3() };
+    h.offset.copy(dir).multiplyScalar(-reach).sub(origin).add(item.p); // keep hold of the spot that was grabbed
+    sim.held = h;
   };
-  // Keep the toy under the cursor while floating it over whatever is below.
-  sim.carry = (origin, dir) => {
+  sim.carry = (origin, dir, slide = false) => {
     const h = sim.held;
     if (!h) return;
-    if (dir.y > -0.05) return;
-    let y = h.item.half + 0.3;
-    for (let i = 0; i < 4; i++) {
-      const t = (y - origin.y) / dir.y;
-      v1.set(clamp(origin.x + dir.x * t, -DESK.x + 0.2, DESK.x - 0.2), y, clamp(origin.z + dir.z * t, -DESK.z + 0.3, DESK.z - 0.1));
-      const hit = world.castShape({ x: v1.x, y: 7, z: v1.z }, { x: 0, y: 0, z: 0, w: 1 }, { x: 0, y: -1, z: 0 }, new RAPIER.Ball(Math.min(0.28, h.item.half * 0.8)), 0, 8, true,
-        undefined, undefined, undefined, h.item.body);
-      const top = hit ? Math.max(0, 7 - hit.time_of_impact - Math.min(0.28, h.item.half * 0.8)) : 0;
-      y = Math.min(top + h.item.half + 0.3, 6);
+    const floor = h.item.half + 0.1, along = dir.dot(h.face);
+    const level = y => (y - h.offset.y - origin.y) / dir.y;
+    if (slide && dir.y < -0.05) { // keep the height, cross the desk instead
+      h.anchor.copy(dir).multiplyScalar(level(h.target.y)).add(origin).add(h.offset);
+      h.anchor.z = clamp(h.anchor.z, -DESK.z + 0.4, DESK.z - 0.2);
     }
-    h.target.set(v1.x, y, v1.z);
+    if (along < 0.05) return;
+    let t = v1.copy(h.anchor).sub(h.offset).sub(origin).dot(h.face) / along;
+    // Pointing below the desktop brings the toy toward you along the desk.
+    if (origin.y + dir.y * t + h.offset.y < floor && dir.y < 0) t = level(floor);
+    h.target.copy(dir).multiplyScalar(t).add(origin).add(h.offset);
+    h.target.set(clamp(h.target.x, -DESK.x + 0.2, DESK.x - 0.2), clamp(h.target.y, floor, 7.5), clamp(h.target.z, -DESK.z + 0.4, DESK.z - 0.1));
+  };
+  // Positive is away from the viewer. Starts from where the toy is, not from where it was picked up.
+  sim.push = distance => {
+    const h = sim.held;
+    if (!h) return;
+    h.anchor.copy(h.target).addScaledVector(h.face, distance);
+    h.anchor.z = clamp(h.anchor.z, -DESK.z + 0.4, DESK.z - 0.2);
+  };
+  // Height of whatever the held toy would land on
+  sim.below = () => {
+    const { item } = sim.held, r = Math.min(0.2, item.half * 0.6);
+    const hit = world.castShape(item.p, { x: 0, y: 0, z: 0, w: 1 }, { x: 0, y: -1, z: 0 }, new RAPIER.Ball(r), 0, 12, true, undefined, undefined, undefined, item.body);
+    return hit ? item.p.y - hit.time_of_impact - r : null;
   };
   sim.turn = angle => sim.held?.pose?.premultiply(q1.setFromAxisAngle(UP, angle));
   sim.release = () => {
@@ -289,6 +306,8 @@ export async function createSim(emit = () => {}) {
     sim.held = null;
     if (!h) return;
     const v = v1.copy(h.item.body.linvel()).clampLength(0, 17);
+    // A quick flick up the screen is a throw into the scene, not just into the air.
+    if (v.y > 4) { v.addScaledVector(h.face, (v.y - 4) * 0.8); v.y = 4 + (v.y - 4) * 0.6; }
     h.item.body.setLinvel(v, true);
   };
   sim.poke = (item, point, dir) => {
