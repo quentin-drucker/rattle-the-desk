@@ -1,0 +1,22 @@
+{
+  "name": "rattle-the-desk",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A desk full of physical toys to poke, stack, spin and rattle.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "@fontsource-variable/familjen-grotesk": "^5.3.1",
+    "@fontsource/bagel-fat-one": "^5.3.1",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.6"
+  }
+}

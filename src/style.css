@@ -1,0 +1,41 @@
+:root { --ink: #33203a; --cream: #f7ecd9; --pine: #1c5a49; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--pine); }
+body { font: 600 17px/1.2 "Familjen Grotesk Variable", system-ui, sans-serif; color: var(--ink); -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; outline: none; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
+
+/* Controls are more toy pieces: flat paint, a solid side, and they press down. */
+#bar { position: fixed; left: 0; right: 0; bottom: max(18px, env(safe-area-inset-bottom)); display: flex; justify-content: center; gap: 12px; pointer-events: none; }
+#bar button {
+  --side: #1a3390; pointer-events: auto; height: 52px; min-width: 56px; padding: 0 20px 2px; border: 0; color: var(--ink);
+  font: inherit; display: flex; align-items: center; justify-content: center; gap: 10px; cursor: pointer;
+  box-shadow: 0 7px 0 var(--side); transition: transform .09s ease-out, box-shadow .09s ease-out, filter .12s;
+}
+#bar button:hover { filter: brightness(1.06); transform: translateY(-2px); box-shadow: 0 9px 0 var(--side); }
+#bar button:active { transform: translateY(6px); box-shadow: 0 1px 0 var(--side); }
+#bar button:focus-visible { outline: 4px solid var(--cream); outline-offset: 4px; }
+#bar svg { width: 22px; height: 22px; fill: currentColor; flex: none; }
+#bar .blue { background: #2748c4; --side: #172c80; color: #fff; border-radius: 10px 10px 10px 26px; }
+#bar .yolk { background: #f7b71d; --side: #b67c06; border-radius: 10px; }
+#bar .pink { background: #f3a7b8; --side: #b96a7e; border-radius: 28px 28px 8px 8px; padding: 0 14px; }
+#bar .cream { background: var(--cream); --side: #bfa986; border-radius: 50%; width: 56px; padding: 0; }
+#bar .red { background: #e2452c; --side: #96240f; color: #fff; border-radius: 26px; }
+/* The real red button is on the desk; this twin appears for keyboard users. */
+#rattle:not(:focus-visible) { position: absolute; opacity: 0; pointer-events: none !important; }
+#sound .cross, #sound[aria-pressed=true] .wave { display: none; }
+#sound[aria-pressed=true] .cross { display: inline; }
+
+#tag { position: fixed; left: 0; top: 0; margin: 0; padding: 7px 13px 8px; background: var(--ink); color: var(--cream); border-radius: 4px 14px 14px 14px; font-size: 15px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .14s; }
+#tag.on { opacity: 1; }
+#hello { position: fixed; left: 50%; top: clamp(16px, 4vh, 36px); translate: -50% 0; margin: 0; width: max-content; max-width: calc(100vw - 32px); text-align: center; font: 400 clamp(20px, 2.4vw, 30px)/1.15 "Bagel Fat One", sans-serif; color: var(--cream); pointer-events: none; transition: opacity .5s; }
+#hello.gone { opacity: 0; }
+#wait { position: fixed; inset: 0; display: grid; place-items: center; background: var(--pine); color: var(--cream); font: 400 28px "Bagel Fat One", sans-serif; transition: opacity .35s; pointer-events: none; }
+#wait.gone { opacity: 0; visibility: hidden; transition: opacity .35s, visibility 0s .35s; }
+
+@media (max-width: 560px) {
+  #bar { gap: 8px; }
+  #bar button { padding: 0 13px 2px; font-size: 16px; min-width: 50px; }
+  #bar .wide svg { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { #bar button { transition: none; } }
