@@ -2,8 +2,11 @@ import '@fontsource/bagel-fat-one/latin-400.css';
 import '@fontsource-variable/familjen-grotesk';
 import './style.css';
 import * as THREE from 'three';
-import { createSim, STEP, DESK, WALL_Z, STAIRS, TRAY, PUMP, TUBE, CRADLE, DISC, TOTEM, BUTTON, LAMP, MAT, STACK, cellPos } from './sim.js';
+import { createSim, STEP, DESK, STAIRS, TRAY, PUMP, TUBE, CRADLE, DISC, TOTEM, BUTTON, LAMP, LAVA, CANNON, TRAMPOLINE, GRAVITIES, MAT, STACK, cellPos } from './sim.js';
+import { table, randomId, WALLPAPERS, WALL_COLORS, TOPS, PAINT_SETS, MOODS, BLOCK, PLANK } from './tables.js';
 import * as looks from './looks.js';
+import * as room from './room.js';
+import { createPanel } from './panel.js';
 import * as sound from './sound.js';
 
 const $ = id => document.getElementById(id);
@@ -12,11 +15,31 @@ const V = (...a) => new THREE.Vector3(...a);
 const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
 const clamp = THREE.MathUtils.clamp;
 
+// Each mood: sun color, strength and place, sky above and below, reflections, how much things glow, desk lamp.
+const LIGHT = {
+  afternoon: { sun: '#ffe3bd', shine: 3.3, at: [-9, 14, 10], sky: '#e9f0ff', ground: '#d99582', fill: 1.1, env: 0.62, night: 0, lamp: 0 },
+  sunset: { sun: '#ffa262', shine: 3.4, at: [-14, 9, 7], sky: '#ffb9a6', ground: '#8f6a9a', fill: 0.95, env: 0.38, night: 0.25, lamp: 0.3 },
+  night: { sun: '#8fb0ff', shine: 0, at: [-9, 14, 10], sky: '#5b7fd6', ground: '#2a2350', fill: 0.55, env: 0.12, night: 1, lamp: 1 },
+  party: { sun: '#9a7bff', shine: 0, at: [-9, 14, 10], sky: '#8a5fe0', ground: '#4a1f5c', fill: 0.6, env: 0.12, night: 1, lamp: 0.4 },
+};
+const RULES = { gravity: Object.keys(GRAVITIES), fragile: ['off', 'china', 'all'], bouncy: [false, true], slow: [false, true], shake: [true, false] };
+// Saved choices come from outside, so keep only values that exist.
+function recall() {
+  let s = {};
+  try { s = JSON.parse(localStorage.getItem('rattle-the-desk')) ?? {}; } catch {}
+  const ok = (list, v, or) => list.includes(v) ? v : or, plan = table(typeof s.id === 'string' ? s.id : undefined), d = plan.look, l = s.look ?? {};
+  return {
+    id: plan.id,
+    look: { wall: ok(WALLPAPERS, l.wall, d.wall), color: ok(WALL_COLORS, l.color, d.color), top: ok(TOPS, l.top, d.top), paint: ok(PAINT_SETS, l.paint, d.paint), mood: ok(MOODS, l.mood, d.mood), lamps: Object.fromEntries(Object.keys(d.lamps).map(k => [k, ok([true, false], l.lamps?.[k], d.lamps[k])])) },
+    rules: { gravity: 'earth', fragile: 'china', bouncy: false, slow: false, shake: !calm, ...Object.fromEntries(Object.keys(RULES).filter(k => RULES[k].includes(s.rules?.[k])).map(k => [k, s.rules[k]])) },
+  };
+}
+
 start().catch(e => { console.error(e); $('wait').textContent = 'This desk needs WebGL and WebAssembly. Try a current browser.'; });
 
 async function start() {
   // Letters are painted onto the blocks, so the typeface has to arrive first.
-  await Promise.all([document.fonts.load('40px "Bagel Fat One"', 'RATTLEDESKthe'), document.fonts.load('600 17px "Familjen Grotesk Variable"')]).catch(() => {});
+  await Promise.all([document.fonts.load('40px "Bagel Fat One"', 'RATTLEDESKthe!?&*'), document.fonts.load('600 17px "Familjen Grotesk Variable"')]).catch(() => {});
 
   // ---- scene ----
   const canvas = $('desk');
@@ -24,7 +47,7 @@ async function start() {
   renderer.shadowMap.enabled = true;
   renderer.toneMapping = THREE.NeutralToneMapping;
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#123c31');
+  scene.background = new THREE.Color();
   scene.environment = looks.studio(renderer);
   const camera = new THREE.PerspectiveCamera(30, 1, 1, 90);
 
@@ -40,7 +63,15 @@ async function start() {
   const halo = new THREE.PointLight('#ffb765', 0, 9, 1.6);
   halo.position.set(LAMP.x - 2.1, 3.5, LAMP.z + 0.9);
   bulb.castShadow = true; bulb.shadow.mapSize.set(2048, 2048); bulb.shadow.radius = 3; bulb.shadow.bias = -0.0008; bulb.shadow.normalBias = 0.05; bulb.shadow.camera.near = 2;
-  scene.add(sun, sky, bulb, bulb.target, halo);
+  const lavaGlow = new THREE.PointLight('#ff5a2e', 0, 9, 1.5), strung = [-5.5, 5.5].map(x => { const l = new THREE.PointLight('#ffd9a0', 0, 13, 1.3); l.position.set(x, 3.7, -3.6); return l; });
+  lavaGlow.position.set(LAVA.x, 1.7, LAVA.z + 0.7);
+  const flash = new THREE.PointLight('#ffd27a', 0, 14, 1.2);
+  const disco = new THREE.SpotLight('#ffffff', 0, 0, 0.86, 0.3, 0);
+  disco.position.set(0.8, 10.5, 0.5); disco.target.position.set(0.8, 0, 0.49); disco.map = room.discoSpots();
+  // Never switched off, only dimmed: changing the number of lights would recompile every material.
+  const lights3 = [sun, sky, bulb, halo, lavaGlow, ...strung, flash, disco];
+  for (const l of lights3) l.layers.enable(1); // layer 1 is where toy portraits are taken
+  scene.add(...lights3, bulb.target, disco.target);
 
   // An unseen window and a plant outside the frame: only their shadows reach the desk.
   const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
@@ -53,10 +84,6 @@ async function start() {
   pane.position.copy(sun.position).multiplyScalar(0.72); pane.lookAt(0, 0, 0);
   scene.add(pane);
 
-  const stairs = looks.stairs(STAIRS), tray = looks.trayAndTube(TRAY, PUMP, TUBE), cradle = looks.cradle(CRADLE), disc = looks.turntable(DISC),
-    wob = looks.wobbler(TOTEM), button = looks.bigButton(BUTTON), lamp = looks.lamp(LAMP), mat = looks.tileMat(MAT, STACK);
-  scene.add(looks.desk(DESK), looks.wall(WALL_Z), ...[stairs, tray, cradle, disc, wob, button, lamp, mat].map(o => o.g));
-
   const landing = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: looks.CREAM, transparent: true, opacity: 0.85, depthWrite: false }));
   landing.visible = false;
   scene.add(landing);
@@ -64,13 +91,29 @@ async function start() {
   // ---- paper scraps for the big moments ----
   const SCRAPS = 140, scraps = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.13, 0.17), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.9 }), SCRAPS);
   scraps.frustumCulled = false;
-  const bits = Array.from({ length: SCRAPS }, (_, i) => { scraps.setColorAt(i, new THREE.Color([looks.TOMATO, looks.YOLK, looks.COBALT, looks.PINK, looks.CREAM, looks.MINT][i % 6])); return { life: 0, p: V(), v: V(), r: V() }; });
+  const bits = Array.from({ length: SCRAPS }, () => ({ life: 0, p: V(), v: V(), r: V() }));
   scene.add(scraps);
   let nextBit = 0;
   const burst = (x, y, z, n, k = 1) => { for (let i = 0; i < n; i++) { const b = bits[nextBit++ % SCRAPS], a = Math.random() * 6.28; b.life = 1; b.p.set(x, y, z); b.v.set(Math.cos(a) * 3 * k * Math.random(), (3 + Math.random() * 4) * k, Math.sin(a) * 3 * k * Math.random()); b.r.set(Math.random() * 6, Math.random() * 6, 0); } };
 
+  // ---- bangs: a cut-paper star, then round puffs of smoke ----
+  const starShape = (n, r, q) => { const s = new THREE.Shape(); for (let i = 0; i < n * 2; i++) { const a = i * Math.PI / n, k = i % 2 ? q : r * (1 + 0.16 * Math.sin(i * 2.7)); s[i ? 'lineTo' : 'moveTo'](Math.cos(a) * k, Math.sin(a) * k); } return new THREE.ShapeGeometry(s); };
+  const stars = Array.from({ length: 5 }, () => { const g = new THREE.Group(); [['#e2452c', 1.9, 1.05], ['#f7b71d', 1.35, 0.75], [looks.CREAM, 0.8, 0.42]].forEach(([c, a, b], i) => { const m = new THREE.Mesh(starShape(11 - i, a, b), new THREE.MeshBasicMaterial({ color: c, depthTest: false })); m.renderOrder = 5 + i; g.add(m); }); g.visible = false; g.userData.t = 1; scene.add(g); return g; });
+  const PUFFS = 70, puffs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 3), new THREE.MeshStandardMaterial({ color: '#f1e6d6', roughness: 1 }), PUFFS);
+  puffs.frustumCulled = false;
+  const smoke = Array.from({ length: PUFFS }, () => ({ t: 1, r: 0, p: V(), v: V() }));
+  scene.add(puffs);
+  let nextStar = 0, nextPuff = 0, freeze = 0;
+  const puff = (at, n, k, dir) => { for (let i = 0; i < n; i++) { const b = smoke[nextPuff++ % PUFFS]; b.t = -Math.random() * 0.12; b.r = (0.16 + Math.random() * 0.3) * k; b.p.copy(at); b.v.set(Math.random() - 0.5, Math.random() * 0.7, Math.random() - 0.5).multiplyScalar(5 * k); if (dir) b.v.addScaledVector(dir, 5 * Math.random()); } };
+  // Dots along the path a cannonball would take
+  const path = new THREE.InstancedMesh(new THREE.SphereGeometry(0.07, 12, 8), new THREE.MeshBasicMaterial({ color: looks.CREAM }), 16);
+  path.frustumCulled = false; path.visible = false;
+  scene.add(path);
+
   // ---- simulation events become sound, light and motion ----
-  const views = new Map();
+  let prev = performance.now(), debt = 0;
+  const views = new Map(), saved = recall(), state = { ...saved, name: '' };
+  let sim, plan, stage, wall, top, clean, busy = true, stairs, tray, cradle, disc, wob, button, lamp, lava, strings, mirror, mat, gun, tramp;
   let trauma = 0, quietUntil = Infinity;
   const ring = Array(STAIRS.count).fill(0), hopY = MAT.thick + MAT.tile / 2, tiles = new Map(), flying = [];
   const verdict = (cell, d) => {
@@ -82,13 +125,31 @@ async function start() {
     land: ({ item, i, n }) => sound.play('land', { i, n, x: item.p.x }),
     chime: ({ i, speed }) => { sound.play('chime', { i, speed, x: STAIRS.x + i * STAIRS.dx }); ring[i] = 1; },
     clack: d => sound.play('clack', { ...d, x: CRADLE.x }),
+    sproing: d => sound.play('sproing', { ...d, x: TRAMPOLINE.x }),
+    fuse: ({ item }) => { if (item.fuse > 0.5) sound.play('fuse', { n: item.fuse / (state.rules.slow ? 0.3 : 1), x: item.p.x }); },
+    fire: ({ at }) => { sound.play('fire', { x: at.x }); puff(at, 7, 0.55, sim.muzzle()); trauma = Math.max(trauma, 0.4); },
+    break: ({ item, at, force }) => {
+      if (item.kind === 'bomb') return;
+      const kind = ['vase', 'plate', 'pig'].includes(item.kind) ? 'crash' : item.kind === 'balloon' ? 'bang' : item.kind === 'jelly' ? 'pop' : 'crack';
+      sound.play(kind, { speed: force, x: at.x });
+      burst(at.x, at.y, at.z, item.kind === 'balloon' ? 14 : 5, 0.6);
+      if (kind !== 'pop' && kind !== 'bang') { puff(at, 2, 0.4); trauma = Math.max(trauma, 0.3); }
+    },
+    blast: ({ at }) => {
+      sound.play('blast', { x: at.x });
+      const s = stars[nextStar++ % stars.length]; s.position.copy(at); s.userData.t = 0; s.userData.spin = Math.random() * 6;
+      flash.position.copy(at); flash.position.y += 0.6; flash.intensity = 160;
+      puff(at, 14, 1.1); burst(at.x, at.y, at.z, 26, 1.5);
+      trauma = 1; if (!calm) freeze = 0.07;
+      navigator.vibrate?.(80);
+    },
     tick: d => sound.play('tick', { ...d, x: DISC.x }),
     boing: d => sound.play('boing', { ...d, x: TOTEM.x }),
     pop: ({ item }) => sound.play('pop', { x: item.p.x }),
-    remove: ({ item }) => { const v = views.get(item); if (v) { views.delete(item); leaving.push({ v, t: 0 }); } },
+    remove: ({ item }) => { const v = views.get(item); if (v) { views.delete(item); if (v.visible) leaving.push({ v, t: 0 }); else discard(v); } },
     lay: ({ cell, ...d }) => {
       const m = looks.tileMesh(cell.tile), { x, z } = cellPos(cell.i);
-      scene.add(m);
+      stage.add(m);
       tiles.set(cell.i, { m, turn: 0, turnV: 0 });
       flying.push({ m, t: 0, from: V(STACK.x, 0.65, STACK.z), to: V(x, hopY, z), done: () => { sound.play('lay', { x }); verdict(cell, d); } });
       showNext();
@@ -96,27 +157,137 @@ async function start() {
     turn: ({ cell, ...d }) => { sound.play('turn', { x: cellPos(cell.i).x }); setTimeout(() => verdict(cell, d), 130); },
     lift: ({ cells }) => {
       sound.play('whoosh', { x: STACK.x });
-      cells.forEach((c, i) => { const t = tiles.get(c.i); tiles.delete(c.i); flying.push({ m: t.m, t: -i * 0.03, from: t.m.position.clone(), to: V(STACK.x, 0.6, STACK.z), done: () => { scene.remove(t.m); sound.play('turn', { x: STACK.x }); } }); });
+      cells.forEach((c, i) => { const t = tiles.get(c.i); tiles.delete(c.i); flying.push({ m: t.m, t: -i * 0.03, from: t.m.position.clone(), to: V(STACK.x, 0.6, STACK.z), done: () => { stage.remove(t.m); sound.play('turn', { x: STACK.x }); } }); });
     },
   };
   const leaving = [];
-  const sim = await createSim((name, d) => on[name]?.(d));
+  const discard = v => { v.removeFromParent(); v.userData.own?.dispose(); };
   function showNext() { mat.next.material = looks.tileMats(sim.nextTile()); mat.next.scale.setScalar(0.4); }
-  showNext(); mat.next.scale.setScalar(1);
-  const addView = item => { const o = looks.toy(item); o.matrixAutoUpdate = false; scene.add(o); views.set(item, o); };
-  for (const it of sim.items) addView(it);
+  const addView = item => { const o = looks.toy(item); o.matrixAutoUpdate = false; stage.add(o); views.set(item, o); };
+  const scrapAll = g => g.traverse(o => { o.geometry?.dispose(); for (const m of [o.material ?? []].flat()) { for (const k of ['map', 'bumpMap', 'emissiveMap']) m[k]?.dispose(); m.dispose(); } });
+  const swap = (old, now) => { stage.add(now); if (old) { old.removeFromParent(); scrapAll(old); } return now; };
+  const sleep = ms => new Promise(done => setTimeout(done, ms));
+  const save = () => { try { localStorage.setItem('rattle-the-desk', JSON.stringify({ id: state.id, look: state.look, rules: state.rules })); } catch {} };
+  const paintRoom = () => {
+    const c = state.look.color;
+    document.documentElement.style.setProperty('--wall', c);
+    document.querySelector('meta[name=theme-color]').content = c;
+    scene.background.set(c).multiplyScalar(0.5);
+  };
+
+  // Clear the desk and set another table: new bodies, new models, new room.
+  async function setTable(id, look, first) {
+    if (busy && !first) return;
+    busy = true; act = null; $('tag').classList.remove('on');
+    const next = table(id);
+    state.id = next.id; state.name = next.name; state.look = look ?? next.look;
+    if (!first) { $('hello').classList.add('gone'); $('wait').textContent = next.name; sound.play('whoosh'); }
+    paintRoom();
+    $('wait').classList.remove('gone');
+    await sleep(first ? 0 : calm ? 150 : 480);
+    const old = stage, oldSim = sim;
+    plan = next;
+    sim = await createSim((name, d) => on[name]?.(d), plan);
+    oldSim?.free();
+    views.clear(); tiles.clear(); flying.length = leaving.length = 0; ring.fill(0); learned.delete('cannon');
+    clean = looks.setPaint(state.look.paint);
+    [looks.TOMATO, looks.YOLK, looks.COBALT, looks.PINK, looks.CREAM, looks.MINT].forEach((c, k) => { const col = new THREE.Color(c); for (let i = k; i < SCRAPS; i += 6) scraps.setColorAt(i, col); });
+    scraps.instanceColor.needsUpdate = true;
+    stage = new THREE.Group();
+    const f = plan.fixtures, put = (on, o) => { if (on) stage.add(o().g); };
+    stairs = tray = cradle = disc = wob = mat = gun = tramp = null;
+    put(f.stairs, () => stairs = looks.stairs(STAIRS)); put(f.stairs, () => tray = looks.trayAndTube(TRAY, PUMP, TUBE));
+    put(f.cradle, () => cradle = looks.cradle(CRADLE)); put(f.disc, () => disc = looks.turntable(DISC)); put(f.totem, () => wob = looks.wobbler(TOTEM));
+    put(f.mat, () => mat = looks.tileMat(MAT, STACK)); put(f.cannon, () => gun = looks.cannon(CANNON)); put(f.trampoline, () => tramp = looks.trampoline(TRAMPOLINE));
+    put(1, () => button = looks.bigButton(BUTTON)); put(1, () => lamp = looks.lamp(LAMP)); put(1, () => lava = room.lavaLamp()); put(1, () => strings = room.stringLights()); put(1, () => mirror = room.discoBall());
+    wall = swap(null, room.wall(state.look.wall, state.look.color)); top = swap(null, room.desk(state.look.top));
+    if (mat) { showNext(); mat.next.scale.setScalar(1); }
+    for (const it of sim.items) addView(it);
+    showLamps(); sim.setRules(state.rules);
+    if (old) scene.remove(old);
+    scene.add(stage);
+    setLight(1);
+    if (!calm) sim.tidy(true);
+    placeCamera(first ? 1 : 0, 0);
+    renderer.compile(scene, camera);
+    renderer.render(scene, camera);
+    if (old) scrapAll(old); // only now, so the new table can reuse the compiled shaders
+    clean();
+    history.replaceState(null, '', `#${state.id}`);
+    save(); panel.update();
+    prev = performance.now(); debt = 0; busy = false;
+    quietUntil = prev + 300;
+    $('wait').classList.add('gone');
+  }
+  const showLamps = () => { const l = state.look.lamps; lamp.g.visible = l.desk; lava.g.visible = l.lava; strings.g.visible = l.string; mirror.g.visible = l.disco; sim.setLamps(l); };
+  function setLook(change) {
+    if (busy) return;
+    const was = state.look; state.look = { ...was, ...change };
+    if (change.paint && change.paint !== was.paint) return setTable(state.id, state.look);
+    if (change.wall || change.color) { wall = swap(wall, room.wall(state.look.wall, state.look.color)); paintRoom(); }
+    if (change.top) top = swap(top, room.desk(state.look.top));
+    if (change.lamps) { showLamps(); sound.play('switch'); }
+    if (change.mood) sound.play('switch');
+    save(); panel.update();
+  }
+  function setRules(change) { Object.assign(state.rules, change); sim.setRules(state.rules); sound.play('switch'); save(); }
+
+  // ---- light ----
+  const shine = { shine: 0, fill: 0, env: 0, night: 0, lamp: 0, lava: 0, string: 0, disco: 0 }, tmpC = new THREE.Color(), sunAt = V();
+  function setLight(k) { // k: how far to move toward the chosen mood this frame
+    const m = LIGHT[state.look.mood], l = state.look.lamps, dark = m.night === 1;
+    const goal = { ...m, shine: dark && !l.desk ? 1 : m.shine, lamp: l.desk ? m.lamp : 0, lava: l.lava ? 0.15 + 0.85 * m.night : 0, string: l.string ? 0.1 + 0.9 * m.night : 0, disco: l.disco ? 0.25 + 0.75 * m.night : 0 };
+    for (const key in shine) { shine[key] += (goal[key] - shine[key]) * k; if (Math.abs(goal[key] - shine[key]) < 0.002) shine[key] = goal[key]; }
+    sun.color.lerp(tmpC.set(m.sun), k); sky.color.lerp(tmpC.set(m.sky), k); sky.groundColor.lerp(tmpC.set(m.ground), k);
+    sun.position.lerp(sunAt.set(...m.at), k); pane.position.copy(sun.position).multiplyScalar(0.72); pane.lookAt(0, 0, 0);
+    night = shine.night;
+    sun.intensity = shine.shine; sky.intensity = shine.fill; scene.environmentIntensity = shine.env;
+    bulb.intensity = 62 * shine.lamp; halo.intensity = 26 * shine.lamp;
+    lavaGlow.color.set(lava.color); lavaGlow.intensity = 20 * shine.lava; strung.forEach(s => { s.intensity = 13 * shine.string; });
+    disco.intensity = 2.6 * shine.disco;
+    sun.shadow.autoUpdate = shine.shine > 0; bulb.shadow.autoUpdate = shine.lamp > 0;
+    looks.setGlow(night);
+  }
+
+  // ---- toy portraits for the toy box ----
+  const eye = new THREE.PerspectiveCamera(24, 1, 0.1, 30), size = new THREE.Box3(), ball = new THREE.Sphere();
+  eye.layers.set(1);
+  function thumb(kind, canvas2) {
+    const o = looks.toy({ kind, index: { block: 0, vase: 0, plate: 1, pin: 0 }[kind] ?? 1, text: 'R', w: kind === 'plank' ? PLANK.w : BLOCK, h: PLANK.h, d: PLANK.d }), px = canvas2.width, k = px / renderer.getPixelRatio();
+    o.position.set(0, 60, 0); o.rotation.set(kind === 'coin' ? 1.1 : 0, -0.5, 0); o.traverse(c => c.layers.set(1));
+    size.setFromObject(o).getBoundingSphere(ball);
+    eye.position.copy(ball.center).add(V(0, 0.42, 1).normalize().multiplyScalar(ball.radius * 4.6)); eye.lookAt(ball.center);
+    const was = [scene.background, sun.intensity, sky.intensity, scene.environmentIntensity, disco.intensity], tint = [sun, sky].map(l => l.color.clone()), ground = sky.groundColor.clone();
+    sun.color.set('#fff1dc'); sky.color.set('#eef3ff'); sky.groundColor.set('#d9b8a5');
+    scene.background = tmpC.set('#d3ebdd'); sun.intensity = 3; sky.intensity = 1.2; scene.environmentIntensity = 0.7; disco.intensity = 0;
+    scene.add(o); renderer.shadowMap.autoUpdate = false;
+    renderer.setViewport(0, 0, k, k); renderer.setScissor(0, 0, k, k); renderer.setScissorTest(true);
+    renderer.render(scene, eye);
+    canvas2.getContext('2d').drawImage(canvas, 0, canvas.height - px, px, px, 0, 0, px, px);
+    renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight); renderer.shadowMap.autoUpdate = true;
+    scene.remove(o);
+    [scene.background, sun.intensity, sky.intensity, scene.environmentIntensity, disco.intensity] = was;
+    sun.color.copy(tint[0]); sky.color.copy(tint[1]); sky.groundColor.copy(ground);
+  }
 
   // ---- camera ----
   const look = { yaw: 0, pitch: 0.6, zoom: 1, pan: 0, yawT: 0, pitchT: 0.6, zoomT: 1, panT: 0, dx: 0, dy: 0 };
   let reach = 20, narrow = false;
+  const inset = { x: 0, y: 0, tx: 0, ty: 0 }; // room the open toy box takes from the view
   function resize() {
     const w = innerWidth, h = innerHeight;
-    camera.aspect = w / h; camera.updateProjectionMatrix();
     renderer.setPixelRatio(quality * Math.min(devicePixelRatio, 2));
     renderer.setSize(w, h, false);
-    const tan = Math.tan(THREE.MathUtils.degToRad(15));
-    reach = clamp(8.9 / (tan * camera.aspect), 21.8, 30);
-    narrow = 8.9 / (tan * camera.aspect) > 31;
+    const box = $('box').hidden ? null : $('box').getBoundingClientRect(), side = w > 760;
+    inset.tx = box && side ? box.width + 16 : 0; inset.ty = box && !side ? box.height - 40 : 0;
+    frameView();
+  }
+  function frameView() {
+    const w = innerWidth, h = innerHeight, fit = 8.9 / (Math.tan(THREE.MathUtils.degToRad(15)) * (w - inset.x) / h);
+    camera.aspect = w / h;
+    camera.setViewOffset(w, h, inset.x / 2, inset.y / 2, w, h);
+    reach = clamp(fit, 21.8, 30);
+    narrow = fit > 31;
   }
   let quality = 1;
   resize();
@@ -130,7 +301,7 @@ async function start() {
     aim.set(look.pan, 0.75, 0.15);
     camera.position.set(aim.x + Math.sin(yaw) * Math.cos(pitch) * d, aim.y + Math.sin(pitch) * d, aim.z + Math.cos(yaw) * Math.cos(pitch) * d);
     camera.lookAt(aim);
-    if (!calm && trauma > 0) {
+    if (state.rules.shake && trauma > 0) {
       const s = trauma * trauma;
       camera.position.x += Math.sin(t * 61) * 0.16 * s; camera.position.y += Math.sin(t * 73 + 1) * 0.26 * s; camera.rotateZ(Math.sin(t * 47) * 0.012 * s);
     }
@@ -142,9 +313,11 @@ async function start() {
     block: 'Drag it. Q and E turn it', domino: 'Give it a poke', marble: 'Drop me on the stairs', jelly: 'Squishy. Throw it', drum: 'Drag it, stack it', arch: 'Drag it, stack it', wedge: 'Drag it, stack it',
     roly: 'Try knocking me down', meeple: 'Tap to hop onto your last tile', ball: 'Pull back and let go', disc: 'Give it a spin', totem: 'Bend me back and let go', button: 'Hold it down, then let go',
     pump: 'Send a marble up', cell: 'Tap a square to lay a tile', laid: 'Tap to turn the tile', stack: 'Tap to clear the tiles', lamp: 'Click for lights',
+    plank: 'Build with it', pin: 'Bowl me over', bowl: 'Roll it. It is heavy', shot: 'Cannonball', bomb: 'Tap to light the fuse', vase: 'Fragile. Go on', plate: 'Fragile. Go on', pig: 'Drop it to get the coins', coin: 'Magnets like these', balloon: 'Tap to pop',
+    magnet: 'Hold it over some coins', cannon: 'Drag to aim, tap to fire', trampoline: 'Drop something on it', lava: 'Click for another color',
   };
   const learned = new Set();
-  const nameOf = tag => !tag ? null : tag.type === 'item' ? tag.item.kind : tag.type === 'cell' && sim.cells[tag.i].tile != null ? 'laid' : tag.type;
+  const nameOf = tag => !tag ? null : tag.type === 'item' ? (tag.item.kind === 'ball' ? 'bowl' : tag.item.kind) : tag.type === 'cell' && sim.cells[tag.i].tile != null ? 'laid' : tag.type;
   const caster = new THREE.Raycaster(), ndc = new THREE.Vector2(), flat = new THREE.Plane(), hitAt = V();
   const ray = e => { ndc.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); camera.updateMatrixWorld(); caster.setFromCamera(ndc, camera); return caster.ray; };
   const onPlane = (r, normal, point) => r.intersectPlane(flat.setFromNormalAndCoplanarPoint(normal, point), hitAt);
@@ -169,7 +342,7 @@ async function start() {
     try { canvas.setPointerCapture(e.pointerId); } catch {}
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 2 && act?.kind === 'look') { const [a, b] = pointers.values(); pinch = Math.hypot(a.x - b.x, a.y - b.y); return; }
-    if (act || sim.tidying) return;
+    if (act || busy || sim.tidying) return;
     const r = ray(e), { tag, point } = sim.pick(r.origin, r.direction, e.pointerType === 'touch' ? 0.3 : 0.1);
     act = { kind: tag?.type ?? 'look', tag, point, origin: r.origin.clone(), dir: r.direction.clone(), touch: e.pointerType === 'touch', id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now(), moved: 0 };
     const name = nameOf(tag);
@@ -186,6 +359,7 @@ async function start() {
     const p = pointers.get(e.pointerId), dx = p ? e.clientX - p.x : 0, dy = p ? e.clientY - p.y : 0;
     if (p) { p.x = e.clientX; p.y = e.clientY; }
     look.dx = e.clientX / innerWidth * 2 - 1; look.dy = e.clientY / innerHeight * 2 - 1;
+    if (busy) return;
     if (!act) { hover(e); return; }
     if (pointers.size === 2 && act.kind === 'look') {
       const [a, b] = pointers.values(), d = Math.hypot(a.x - b.x, a.y - b.y);
@@ -199,6 +373,7 @@ async function start() {
     if (act.kind === 'item' && !sim.held && act.moved > 5) lift();
     if (act.kind === 'ball' && onPlane(r, FRONT, V(0, 0, CRADLE.z))) { sim.pullBall(act.tag.i, hitAt.x); learned.add('ball'); }
     else if (act.kind === 'totem' && onPlane(r, UP, V(0, clamp(act.point.y, 0.6, 2.4), 0))) { sim.leanTotem(hitAt.x, hitAt.z); learned.add('totem'); }
+    else if (act.kind === 'cannon') { sim.aim(dx * 0.008, -dy * 0.007); if (act.moved > 7) learned.add('cannon'); }
     else if (act.kind === 'disc') {
       const a = discAngle(r), now = performance.now();
       if (a != null && act.angle != null) {
@@ -217,7 +392,7 @@ async function start() {
   });
   function lift() {
     const { item } = act.tag;
-    if (!sim.items.has(item) || item.tube || item.fly) return;
+    if (!sim.items.has(item) || item.broken || item.tube || item.fly) return;
     sim.grab(item, act.origin, act.dir, camera.getWorldDirection(V()));
     learned.add(item.kind);
     if (!depthKnown) { $('hello').textContent = act.touch ? 'Slide a second finger to push it back or pull it closer' : 'Scroll to push it back or pull it closer'; $('hello').classList.remove('gone'); }
@@ -233,7 +408,7 @@ async function start() {
     $('hello').classList.add('gone');
     if (a.kind === 'item') {
       if (sim.held) sim.release();
-      else if (tap && sim.items.has(a.tag.item) && !a.tag.item.tube) {
+      else if (tap && sim.items.has(a.tag.item) && !a.tag.item.tube && !a.tag.item.broken) {
         learned.add(a.name);
         if (a.name !== 'meeple' || !sim.hop(a.tag.item)) sim.poke(a.tag.item, a.point, a.dir);
         else sound.play('pop', { x: a.point.x });
@@ -247,6 +422,9 @@ async function start() {
     else if (tap && a.kind === 'pump') pump();
     else if (tap && a.kind === 'cell') { learned.add(a.name); sim.tapCell(a.tag.i); }
     else if (tap && a.kind === 'stack') { learned.add('stack'); sim.clearTiles(); }
+    else if (tap && a.kind === 'cannon') sim.fire();
+    else if (tap && a.kind === 'trampoline') { sim.bed.v -= 5; sound.play('sproing', { speed: 5, x: TRAMPOLINE.x }); }
+    else if (tap && a.kind === 'lava') { learned.add('lava'); lava.next(); sound.play('pop', { x: LAVA.x }); }
     else if (tap && a.kind === 'lamp') { learned.add('lamp'); lights(); }
   }
   canvas.addEventListener('pointerup', e => letGo(e, false));
@@ -265,7 +443,7 @@ async function start() {
     if (e.pointerType === 'touch' || performance.now() - hoverAt < 40) return;
     hoverAt = performance.now();
     const r = ray(e), { tag } = sim.pick(r.origin, r.direction, 0.1), name = nameOf(tag), el = $('tag');
-    canvas.style.cursor = !tag ? '' : ['button', 'pump', 'cell', 'stack', 'lamp'].includes(tag.type) ? 'pointer' : 'grab';
+    canvas.style.cursor = !tag ? '' : ['button', 'pump', 'cell', 'stack', 'lamp', 'lava', 'trampoline'].includes(tag.type) ? 'pointer' : 'grab';
     const show = name && !learned.has(name) && HINTS[name];
     el.classList.toggle('on', !!show);
     if (!show) return;
@@ -274,23 +452,24 @@ async function start() {
   }
 
   // ---- buttons and keys ----
-  let night = 0, nightT = 0, muted = false;
-  function lights() {
-    nightT = nightT ? 0 : 1;
-    sound.play('switch', { x: LAMP.x });
-    $('lights').setAttribute('aria-label', nightT ? 'Lights on' : 'Lights off');
-    document.querySelector('meta[name=theme-color]').content = nightT ? '#0b1f24' : '#1c5a49';
-  }
-  function pump() { learned.add('pump'); press = 1; if (sim.pump()) sound.play('whoosh', { x: PUMP.x }); else sound.play('press', { x: PUMP.x }); }
-  const tidy = () => { if (!sim.tidying) { act = null; sim.tidy(); sound.play('whoosh'); } };
-  const drop = () => { if (!sim.tidying) { addView(sim.drop()); sound.play('pop'); } };
+  let night = 0, muted = false;
+  const lights = () => setLook({ mood: LIGHT[state.look.mood].night === 1 ? 'afternoon' : 'night' });
+  const surprise = () => setTable(randomId());
+  const add = kind => { if (!busy && !sim.tidying) { sim.add(kind, kind === 'domino' ? { yaw: 0 } : {}); sound.play('pop'); } };
+  const close = () => { if ($('box').hidden) return; panel.close(); $('open').setAttribute('aria-expanded', false); $('open').focus(); resize(); };
+  const toggleBox = () => { if (!$('box').hidden) return close(); panel.open(); $('open').setAttribute('aria-expanded', true); resize(); };
+  const panel = createPanel($('box'), { state, thumb, act: { table: setTable, surprise, look: setLook, rules: setRules, add, close } });
+  $('box').addEventListener('pointerdown', () => wakeUp());
+  function pump() { if (!stairs) return; learned.add('pump'); press = 1; if (sim.pump()) sound.play('whoosh', { x: PUMP.x }); else sound.play('press', { x: PUMP.x }); }
+  const tidy = () => { if (!busy && !sim.tidying) { act = null; sim.tidy(); sound.play('whoosh'); } };
+  const drop = () => { if (!busy && !sim.tidying) { sim.drop(); sound.play('pop'); } };
   const bind = (id, fn) => $(id).addEventListener('click', () => { wakeUp(); fn(); });
-  bind('tidy', tidy); bind('drop', drop); bind('lights', lights); bind('rattle', () => rattle(1));
+  bind('tidy', tidy); bind('drop', drop); bind('lights', lights); bind('shuffle', surprise); bind('open', toggleBox); bind('rattle', () => rattle(1));
   bind('sound', () => { muted = !muted; sound.mute(muted); $('sound').setAttribute('aria-pressed', muted); });
   addEventListener('keydown', e => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === ' ' && e.target.tagName === 'BUTTON') return;
-    const fn = { ' ': () => rattle(0.8), t: tidy, n: drop, l: lights, m: pump, q: () => sim.turn(Math.PI / 12), e: () => sim.turn(-Math.PI / 12) }[e.key.toLowerCase()];
+    if (busy || (e.key === ' ' && e.target.tagName === 'BUTTON')) return;
+    const fn = { ' ': () => rattle(0.8), t: tidy, n: drop, l: lights, m: pump, r: surprise, b: toggleBox, escape: close, f: () => { if (gun) sim.fire(); }, q: () => sim.turn(Math.PI / 12), e: () => sim.turn(-Math.PI / 12) }[e.key.toLowerCase()];
     if (fn) { e.preventDefault(); wakeUp(); fn(); }
   });
 
@@ -308,10 +487,11 @@ async function start() {
     if (item.kind === 'jelly') o.matrix.elements[13] -= Math.max(0, s) * item.half * Math.abs(item.axis.y);
     o.matrixWorldNeedsUpdate = true;
   }
-  let prev = performance.now(), debt = 0, slow = 0, frames = 0, before = 0, settled = false;
+  let slow = 0, frames = 0, before = 0, settled = false;
   const gaze = V(0, 1, 8), gazeT = V(), tmp = V(), tmp2 = V(), headM = new THREE.Object3D();
 
   function frame(now) {
+    if (busy) { requestAnimationFrame(frame); return; }
     const dt = Math.min(0.05, (now - prev) / 1000), t = now / 1000;
     // Step resolution down only when the machine really struggles.
     if (++frames > 90 && !document.hidden) {
@@ -331,16 +511,25 @@ async function start() {
       if (landing.visible) { landing.position.set(p.x, y + 0.02, p.z); landing.scale.setScalar(half * (1 + 0.04 * Math.sin(t * 6))); }
     } else landing.visible = false;
     if (act?.kind === 'disc' && performance.now() - act.spinAt > 80) sim.spin = 0;
-    debt += dt;
+    // A bang holds the moment for a few frames before everything flies.
+    freeze = Math.max(0, freeze - dt);
+    debt += dt * (freeze > 0 ? 0.06 : state.rules.slow ? 0.3 : 1);
     while (debt >= STEP) { sim.step(); debt -= STEP; }
     const alpha = debt / STEP;
 
-    for (const [item, o] of views) pose(o, mP.lerpVectors(item.pp, item.p, alpha), mQ.slerpQuaternions(item.pq, item.q, alpha), item);
-    for (let i = leaving.length - 1; i >= 0; i--) { const l = leaving[i]; l.t += dt * 5; l.v.matrix.multiply(rot.makeScale(0.82, 0.82, 0.82)); l.v.matrixWorldNeedsUpdate = true; if (l.t > 1) { scene.remove(l.v); leaving.splice(i, 1); } }
-    cradle.update(sim.balls, sim.ballPos);
-    disc.spin.rotation.y = sim.disc.angle + sim.disc.w * debt;
+    for (const it of sim.items) if (!views.has(it)) addView(it);
+    for (const [item, o] of views) {
+      o.visible = !item.broken;
+      if (item.broken) continue;
+      pose(o, mP.lerpVectors(item.pp, item.p, alpha), mQ.slerpQuaternions(item.pq, item.q, alpha), item);
+      if (item.kind === 'bomb') { const { spark } = o.userData; spark.visible = item.fuse != null; if (spark.visible) { spark.scale.setScalar(0.7 + Math.random() * 0.9); spark.rotation.set(t * 9, t * 13, 0); } }
+    }
+    for (let i = leaving.length - 1; i >= 0; i--) { const l = leaving[i]; l.t += dt * 5; l.v.matrix.multiply(rot.makeScale(0.82, 0.82, 0.82)); l.v.matrixWorldNeedsUpdate = true; if (l.t > 1) { discard(l.v); leaving.splice(i, 1); } }
+    cradle?.update(sim.balls, sim.ballPos);
+    if (disc) disc.spin.rotation.y = sim.disc.angle + sim.disc.w * debt;
 
     // Wobble bird: rings follow the bend, the head watches the pointer
+    if (wob) {
     for (const { m, t: k } of wob.rings) {
       sim.totemAt(k, m.position); sim.totemAt(k + 0.05, tmp);
       m.quaternion.setFromUnitVectors(UP, tmp.sub(m.position).normalize());
@@ -350,14 +539,38 @@ async function start() {
     gaze.lerp(gazeT, 1 - Math.exp(-6 * dt));
     headM.position.copy(wob.head.position); tmp.copy(gaze); tmp.z = Math.max(tmp.z, headM.position.z + 1.2); headM.lookAt(tmp);
     wob.head.quaternion.slerp(headM.quaternion, 1 - Math.exp(-9 * dt));
+    }
 
     // Pressables
     const held = act?.kind === 'button' ? 0.3 + 0.7 * clamp((performance.now() - act.at) / 900, 0, 1) : 0;
     button.cap.position.y = damp(button.cap.position.y, 0.42 - held * 0.2, held ? 26 : 34, dt);
     button.cap.position.x = BUTTON.x + (held > 0.6 && !calm ? Math.sin(t * 95) * 0.012 * held : 0);
-    press = Math.max(0, press - dt * 5); tray.cap.position.y = 0.29 - Math.sin(press * Math.PI) * 0.13;
-    stairs.bars.forEach((b, i) => { ring[i] = Math.max(0, ring[i] - dt * 2.6); b.position.y = STAIRS.y - i * STAIRS.dy - Math.sin(ring[i] * 22) * ring[i] * 0.035; b.material.emissiveIntensity = ring[i] * (0.7 + night * 1.6) + night * 0.07; });
-    mat.next.scale.setScalar(damp(mat.next.scale.x, 1, 14, dt));
+    press = Math.max(0, press - dt * 5); if (tray) tray.cap.position.y = 0.29 - Math.sin(press * Math.PI) * 0.13;
+    stairs?.bars.forEach((b, i) => { ring[i] = Math.max(0, ring[i] - dt * 2.6); b.position.y = STAIRS.y - i * STAIRS.dy - Math.sin(ring[i] * 22) * ring[i] * 0.035; b.material.emissiveIntensity = ring[i] * (0.7 + night * 1.6) + night * 0.07; });
+    mat?.next.scale.setScalar(damp(mat.next.scale.x, 1, 14, dt));
+    tramp?.sag(clamp(sim.bed.y, -0.4, 0.3));
+    path.visible = act?.kind === 'cannon' && act.moved > 7;
+    if (gun) {
+      gun.spin.rotation.y = -sim.cannon.yaw; gun.barrel.rotation.x = sim.cannon.lift;
+      sim.muzzle(tmp); gun.barrel.position.z = Math.cos(sim.cannon.lift) * sim.cannon.kick * 0.28;
+      if (path.visible) for (let i = 0; i < 16; i++) {
+        const s = 0.06 + i * 0.055 + (t * 0.055 * 3) % 0.055, y = CANNON.y + tmp.y * (CANNON.barrel + 21 * s) - sim.g * s * s / 2;
+        path.setMatrixAt(i, squash.makeScale(1, 1, 1).scale(sc.setScalar(y > 0 ? 1 - i * 0.035 : 0)).setPosition(CANNON.x + tmp.x * (CANNON.barrel + 21 * s), y, CANNON.z + tmp.z * (CANNON.barrel + 21 * s)));
+      }
+      path.instanceMatrix.needsUpdate = true;
+    }
+
+    for (const s of stars) {
+      const u = s.userData; if (!s.visible && u.t >= 1) continue;
+      u.t += dt / 0.3; s.visible = u.t < 1;
+      s.quaternion.copy(camera.quaternion); s.rotateZ(u.spin); s.scale.setScalar((1 - (1 - Math.min(1, u.t)) ** 4) * 1.25 * Math.min(1, (1 - u.t) * 4 + 0.01));
+    }
+    smoke.forEach((b, i) => {
+      if (b.t < 1) { b.t += dt / 0.9; b.v.multiplyScalar(Math.exp(-3.5 * dt)); b.v.y += dt * 1.6; b.p.addScaledVector(b.v, dt); }
+      puffs.setMatrixAt(i, squash.makeScale(1, 1, 1).scale(sc.setScalar(b.t <= 0 || b.t >= 1 ? 0 : b.r * 2.2 * Math.sin(Math.PI * Math.sqrt(b.t)))).setPosition(b.p));
+    });
+    puffs.instanceMatrix.needsUpdate = true;
+    flash.intensity = damp(flash.intensity, 0, 14, dt); if (flash.intensity < 0.1) flash.intensity = 0;
 
     for (const [i, s] of tiles) {
       const target = -sim.cells[i].turns * Math.PI / 2;
@@ -379,12 +592,10 @@ async function start() {
     });
     scraps.instanceMatrix.needsUpdate = true;
 
-    // Day and night
-    night = Math.abs(nightT - night) < 0.002 ? nightT : damp(night, nightT, 6, dt);
-    sun.intensity = 3.3 * (1 - night); sky.intensity = 1.1 - 0.55 * night; sky.color.set('#e9f0ff').lerp(tmpC.set('#5b7fd6'), night); sky.groundColor.set('#d99582').lerp(tmpC.set('#2a2350'), night);
-    bulb.intensity = 62 * night; halo.intensity = 26 * night; scene.environmentIntensity = 0.62 - 0.5 * night;
-    sun.shadow.autoUpdate = night < 1; bulb.shadow.autoUpdate = night > 0;
-    looks.setGlow(night);
+    setLight(1 - Math.exp(-6 * dt));
+    lava.update(t, shine.lava, camera); strings.update(shine.string, t, state.look.mood === 'party');
+    mirror.ball.rotation.y = t * 0.5; disco.shadow.camera.up.set(Math.cos(t * 0.16), 0, Math.sin(t * 0.16));
+    if (Math.abs(inset.x - inset.tx) + Math.abs(inset.y - inset.ty) > 0.2) { inset.x = damp(inset.x, inset.tx, 9, dt); inset.y = damp(inset.y, inset.ty, 9, dt); frameView(); }
     if (!calm) sprigs.forEach((s, i) => { s.rotation.z = s.userData.z + Math.sin(t * 0.9 + i * 0.5) * 0.09; });
 
     sound.rolling(sim.rolling ?? 0);
@@ -392,14 +603,11 @@ async function start() {
     renderer.render(scene, camera);
     requestAnimationFrame(frame);
   }
-  const tmpC = new THREE.Color();
 
-  if (!calm) sim.tidy(true);
-  quietUntil = performance.now() + 300;
-  placeCamera(1, 0);
-  renderer.compile(scene, camera);
-  $('wait').classList.add('gone');
-  prev = performance.now();
+  // A shared link wins over what was on the desk last time.
+  const link = location.hash.slice(1), shared = link && table(link).id === link && link !== saved.id;
+  await setTable(shared ? link : saved.id, shared ? null : saved.look, true);
   requestAnimationFrame(frame);
-  if (import.meta.env.DEV) window.desk = { sim, renderer, camera, look, rattle, lights, get quality() { return quality; }, get slow() { return slow; } };
+  addEventListener('hashchange', () => { const id = location.hash.slice(1); if (id !== state.id && table(id).id === id) setTable(id); });
+  if (import.meta.env.DEV) window.desk = { get sim() { return sim; }, get busy() { return busy; }, state, setTable, setLook, setRules, renderer, camera, look, rattle, lights, get quality() { return quality; }, get slow() { return slow; } };
 }

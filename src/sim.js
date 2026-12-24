@@ -1,13 +1,14 @@
 // Everything that moves, with no rendering: Rapier for loose toys, small exact models for the fixed ones.
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3, Quaternion, CatmullRomCurve3 } from 'three';
+import { table, BLOCK, DOMINO, COIN, PLANK } from './tables.js';
+import { box, turnedSolid, roof, shatter, shell } from './fracture.js';
+export { BLOCK, DOMINO };
 
 export const STEP = 1 / 120;
 export const GRAVITY = 22;
 export const DESK = { x: 9.2, z: 4.9, thick: 0.5 };
-export const BLOCK = 0.8;
 export const MARBLE = 0.2;
-export const DOMINO = { x: 0.15, y: 0.95, z: 0.5 };
 export const WALL_Z = -5.2;
 export const STAIRS = { x: -7.7, y: 3.9, z: -2.7, dx: 0.62, dy: 0.4, tilt: -0.06, bounce: 0.2, count: 8 };
 export const TRAY = { x: -2.85, z: -2.7, hx: 0.75, hz: 0.62, wall: 0.5, guard: 1.2 };
@@ -19,6 +20,12 @@ export const BUTTON = { x: 1.2, z: 3.45, r: 0.72 };
 export const MAT = { x: -7.2, z: 3.36, cols: 5, rows: 2, cell: 0.84, thick: 0.05, tile: 0.1 };
 export const STACK = { x: -2.85, z: 3.36 };
 export const LAMP = { x: 8.1, z: -4 };
+export const LAVA = { x: 3.9, z: -4.25 };
+export const CANNON = { x: 0, z: 0, y: 0.62, barrel: 1.05 };
+export const TRAMPOLINE = { x: 0, z: 0, r: 1.15, h: 0.5 };
+export const VASE = [[0.2, -0.6], [0.36, -0.42], [0.44, -0.12], [0.36, 0.2], [0.17, 0.4], [0.24, 0.6]];
+export const PIN = [[0.13, -0.5], [0.2, -0.17], [0.17, 0.04], [0.085, 0.22], [0.12, 0.38], [0.05, 0.5]];
+const EGG = Array.from({ length: 7 }, (_, i) => { const a = -Math.PI / 2 + (i + 0.4) * Math.PI / 6.8; return [Math.cos(a) * 0.42, Math.sin(a) * 0.55]; });
 export const TUBE = new CatmullRomCurve3([
   [-3.3, 0.24, -3.2], [-5, 0.3, -3.75], [-7.6, 0.35, -3.8], [-8.6, 1.2, -3.6],
   [-8.7, 3.4, -3.2], [-8.4, 4.75, -2.85], [-7.75, 4.75, -2.7],
@@ -33,42 +40,18 @@ const quat = o => new Quaternion(o.x, o.y, o.z, o.w);
 export const TILES = ['wgwg', 'wwgg', 'wwwg', 'tgtg', 'ttgg', 'tttt', 'wtwt', 'gggg', 'wggg', 'tttg'];
 export const cellPos = i => ({ x: MAT.x + (i % MAT.cols) * MAT.cell, z: MAT.z + Math.floor(i / MAT.cols) * MAT.cell });
 
-// Where every loose toy lives when the desk is tidy.
-export function homes() {
-  const list = [];
-  const add = (kind, x, y, z, extra = {}, yaw = 0) => list.push({ kind, x, y, z, yaw, ...extra });
-  const wallX = 0.6, wallZ = -2.6;
-  const row = (words, y) => {
-    let x = wallX - 3 * BLOCK;
-    for (const text of words) {
-      const w = text.length > 1 ? 2 * BLOCK : BLOCK;
-      add('block', x + w / 2, y, wallZ, { text, w });
-      x += w;
-    }
-  };
-  row(['the', 'D', 'E', 'S', 'K'], BLOCK / 2);
-  row(['R', 'A', 'T', 'T', 'L', 'E'], BLOCK * 1.5 + 0.004);
-
-  const path = t => [-1.7 + 6.6 * t, 1.05 + 0.95 * Math.sin(t * Math.PI * 2)];
-  for (let i = 0, t = 0; t <= 1; i++) {
-    const [x, z] = path(t), [x2, z2] = path(t + 0.001);
-    const slope = Math.hypot(x2 - x, z2 - z) / 0.001;
-    add('domino', x, DOMINO.y / 2, z, { index: i }, -Math.atan2(z2 - z, x2 - x));
-    t += 0.42 / slope;
+// Stand the big toys where this table wants them.
+const TUBE0 = TUBE.points.map(p => p.clone().sub(new Vector3(STAIRS.x, 0, STAIRS.z)));
+function arrange({ fixtures: f, button }) {
+  Object.assign(BUTTON, button);
+  if (f.stairs) {
+    Object.assign(STAIRS, f.stairs);
+    TRAY.x = PUMP.x = STAIRS.x + 4.85; TRAY.z = STAIRS.z; PUMP.z = STAIRS.z + 1.15;
+    TUBE.points.forEach((p, i) => p.copy(TUBE0[i]).add(new Vector3(STAIRS.x, 0, STAIRS.z)));
+    TUBE.updateArcLengths();
   }
-  for (let i = 0; i < 7; i++) {
-    add('marble', TRAY.x - 0.48 + 0.46 * (i % 3), MARBLE + 0.1 + 0.42 * Math.floor(i / 6), TRAY.z - 0.25 + 0.48 * (Math.floor(i / 3) % 2), { index: i });
-  }
-  add('roly', -3.1, 0.6, 0.55, { index: 0 }, 0.35);
-  add('roly', 2.95, 0.6, 3.4, { index: 1 }, -0.3);
-  add('jelly', -1.6, 0.5, 2.9, { index: 0 });
-  add('jelly', -0.55, 0.38, 3.5, { index: 1, r: 0.38 });
-  add('drum', 4.7, 0.45, 3.2, { index: 0 });
-  add('drum', 5.9, 0.45, 3.2, { index: 1 });
-  add('arch', 5.3, 0.9 + 0.404, 3.2, { index: 0 });
-  add('wedge', 5.3, 0.9 + 0.8 + 0.258, 3.2, { index: 0 });
-  for (let i = 0; i < 3; i++) add('meeple', STACK.x - 0.05 + i * 0.42, 0.29, 4.3, { index: i });
-  return list;
+  if (f.mat) { MAT.x = f.mat.x - 2.62; MAT.z = STACK.z = f.mat.z - 0.34; STACK.x = f.mat.x + 1.73; }
+  for (const [o, k] of [[CRADLE, 'cradle'], [DISC, 'disc'], [TOTEM, 'totem'], [CANNON, 'cannon'], [TRAMPOLINE, 'trampoline']]) if (f[k]) { o.x = f[k].x; o.z = f[k].z; }
 }
 
 function shapesFor(h) {
@@ -79,7 +62,7 @@ function shapesFor(h) {
     case 'domino': return [rounded(DOMINO.x, DOMINO.y, DOMINO.z, 0.015).setDensity(1.6).setFriction(0.32).setRestitution(0.1)];
     case 'marble': return [C.ball(MARBLE).setDensity(3).setFriction(0.35).setRestitution(0.42)];
     case 'jelly': return [C.ball(h.r ?? 0.5).setDensity(0.7).setFriction(0.9).setRestitution(0.78)];
-    case 'drum': return [C.roundCylinder(0.42, 0.3, 0.03).setDensity(0.8).setFriction(0.65).setRestitution(0.12)];
+    case 'drum': return [C.roundCylinder(0.42, 0.42, 0.03).setDensity(0.8).setFriction(0.65).setRestitution(0.12)];
     case 'arch': return [
       rounded(1.7, 0.35, 0.7).setTranslation(0, 0.225, 0),
       rounded(0.42, 0.8, 0.7).setTranslation(-0.64, 0, 0),
@@ -92,6 +75,18 @@ function shapesFor(h) {
       rounded(0.34, 0.3, 0.2, 0.02).setTranslation(0, -0.13, 0).setDensity(2),
       C.ball(0.13).setTranslation(0, 0.15, 0).setDensity(0.6),
     ].map(c => c.setFriction(0.7).setRestitution(0.1));
+    case 'plank': return [rounded(h.w, h.h, h.d, 0.02).setDensity(0.7).setFriction(0.7).setRestitution(0.1)];
+    case 'pin': return [C.convexHull(new Float32Array(PIN.flatMap(([r, y]) => Array.from({ length: 10 }, (_, i) => [Math.cos(i * 0.628) * r, y, Math.sin(i * 0.628) * r]).flat()))).setDensity(1.1).setFriction(0.4).setRestitution(0.35)];
+    case 'ball': return [C.ball(0.42).setDensity(4).setFriction(0.4).setRestitution(0.15)];
+    case 'shot': return [C.ball(0.2).setDensity(9).setFriction(0.5).setRestitution(0.3)];
+    case 'bomb': return [C.ball(0.36).setDensity(1.5).setFriction(0.8).setRestitution(0.25)];
+    case 'vase': return [C.convexHull(new Float32Array(VASE.flatMap(([r, y]) => Array.from({ length: 12 }, (_, i) => [Math.cos(i * 0.5236) * r, y, Math.sin(i * 0.5236) * r]).flat()))).setDensity(0.7).setFriction(0.6).setRestitution(0.1)];
+    case 'plate': return [C.roundCylinder(0.025, 0.5, 0.02).setDensity(1.4).setFriction(0.5).setRestitution(0.1)];
+    case 'pig': return [C.ball(0.42).setTranslation(0, 0.02, 0).setDensity(0.6), rounded(0.62, 0.2, 0.46).setTranslation(0, -0.4, 0).setDensity(1.6)].map(c => c.setFriction(0.7).setRestitution(0.15));
+    case 'coin': return [C.cylinder(COIN.h / 2, COIN.r).setDensity(4).setFriction(0.4).setRestitution(0.3)];
+    case 'balloon': return [C.ball(0.5).setDensity(0.12).setFriction(0.3).setRestitution(0.8)];
+    case 'magnet': return [rounded(0.84, 0.34, 0.24).setTranslation(0, 0.22, 0), rounded(0.26, 0.5, 0.24).setTranslation(-0.29, -0.16, 0), rounded(0.26, 0.5, 0.24).setTranslation(0.29, -0.16, 0)].map(c => c.setDensity(1.5).setFriction(0.6).setRestitution(0.1));
+    case 'shard': return [(C.convexHull(new Float32Array(h.faces.flatMap(f => f.pts.flatMap(p => [p.x, p.y, p.z])))) ?? C.ball(0.05)).setDensity(0.9).setFriction(0.6).setRestitution(0.2)];
     // Weightless shell; the mass sits low in the belly, which is what makes it stand back up.
     case 'roly': return [
       C.ball(0.6).setDensity(0).setFriction(0.9).setRestitution(0.3),
@@ -99,12 +94,19 @@ function shapesFor(h) {
     ];
   }
 }
-const HALF = { block: 0.4, domino: 0.475, marble: 0.2, jelly: 0.5, drum: 0.45, arch: 0.4, wedge: 0.25, roly: 0.6, meeple: 0.28 };
-const ROUND = new Set(['marble', 'jelly']);
+const HALF = { block: 0.4, domino: 0.475, marble: 0.2, jelly: 0.5, drum: 0.45, arch: 0.4, wedge: 0.25, roly: 0.6, meeple: 0.28, plank: 0.11, pin: 0.5, ball: 0.42, shot: 0.2, bomb: 0.36, vase: 0.6, plate: 0.05, pig: 0.5, coin: 0.04, balloon: 0.5, magnet: 0.42 };
+const ROUND = new Set(['marble', 'jelly', 'ball', 'shot', 'shard']);
+// How hard a knock each one survives. Wood only breaks when the table is set to break everything.
+const CHINA = { vase: 6.5, plate: 6, pig: 8 };
+const WOOD = { block: 12, domino: 13, drum: 12, arch: 11, wedge: 12, plank: 11, pin: 14, jelly: 15 };
+export const GRAVITIES = { space: 0, moon: 0.17, earth: 1, jupiter: 2.4 };
 
-export async function createSim(emit = () => {}) {
+export async function createSim(emit = () => {}, plan = table()) {
   await RAPIER.init();
+  arrange(plan);
+  const has = plan.fixtures;
   const world = new RAPIER.World({ x: 0, y: -GRAVITY, z: 0 });
+  let g = GRAVITY;
   world.timestep = STEP;
   world.numSolverIterations = 6;
   const queue = new RAPIER.EventQueue(true);
@@ -128,8 +130,9 @@ export async function createSim(emit = () => {}) {
   solid(C.cuboid(DESK.x, DESK.thick / 2, DESK.z), null, 0, -DESK.thick / 2, 0).setFriction(0.7);
   solid(C.cuboid(20, 15, 0.5), null, 0, 5, WALL_Z - 0.5);
 
-  // Chime stairs
   const bars = [];
+  if (has.stairs) {
+  // Chime stairs
   const tiltQ = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), STAIRS.tilt);
   for (let i = 0; i < STAIRS.count; i++) {
     const c = solid(C.cuboid(0.29, 0.045, 0.3).setRotation(tiltQ), { type: 'bar', i }, STAIRS.x + i * STAIRS.dx, STAIRS.y - i * STAIRS.dy, STAIRS.z);
@@ -156,29 +159,46 @@ export async function createSim(emit = () => {}) {
   }
   solid(C.cuboid(0.03, TRAY.guard / 2, hz), null, TRAY.x + hx, TRAY.guard / 2, TRAY.z);
   solid(C.cylinder(0.2, 0.36), { type: 'pump' }, PUMP.x, 0.2, PUMP.z);
+  }
   solid(C.cylinder(0.16, BUTTON.r + 0.14), { type: 'button' }, BUTTON.x, 0.16, BUTTON.z);
   solid(C.cylinder(0.12, BUTTON.r), { type: 'button' }, BUTTON.x, 0.4, BUTTON.z);
 
   // Tile mat: tap a square to lay a tile, tap the tile to turn it.
-  const cells = Array.from({ length: MAT.cols * MAT.rows }, (_, i) => {
+  const cells = Array.from({ length: has.mat ? MAT.cols * MAT.rows : 0 }, (_, i) => {
     const { x, z } = cellPos(i), h = MAT.cell / 2;
     solid(C.cuboid(h, MAT.thick / 2, h), { type: 'cell', i }, x, MAT.thick / 2, z);
     const collider = solid(C.cuboid(h - 0.02, MAT.tile / 2, h - 0.02), { type: 'cell', i }, x, MAT.thick + MAT.tile / 2, z);
     collider.setEnabled(false);
     return { i, collider, tile: null, turns: 0 };
   });
-  solid(C.cuboid(0.4, 0.3, 0.4), { type: 'stack' }, STACK.x, 0.3, STACK.z);
+  if (has.mat) solid(C.cuboid(0.4, 0.3, 0.4), { type: 'stack' }, STACK.x, 0.3, STACK.z);
 
-  // Lamp
-  solid(C.cylinder(0.12, 0.75), { type: 'lamp' }, LAMP.x, 0.12, LAMP.z);
-  solid(C.cylinder(2.3, 0.12), { type: 'lamp' }, LAMP.x, 2.4, LAMP.z);
-  solid(C.ball(1.05), { type: 'lamp' }, LAMP.x - 2.1, 4.05, LAMP.z + 0.7);
+  // Lamps can be switched in and out of the room, so their colliders can be too.
+  const lamps = {
+    desk: [
+      solid(C.cylinder(0.12, 0.75), { type: 'lamp' }, LAMP.x, 0.12, LAMP.z),
+      solid(C.cylinder(2.3, 0.12), { type: 'lamp' }, LAMP.x, 2.4, LAMP.z),
+      solid(C.ball(1.05), { type: 'lamp' }, LAMP.x - 2.1, 4.05, LAMP.z + 0.7),
+    ],
+    lava: [solid(C.cone(1.35, 0.72), { type: 'lava' }, LAVA.x, 1.35, LAVA.z), solid(C.cylinder(1.35, 0.4), { type: 'lava' }, LAVA.x, 1.4, LAVA.z)],
+  };
+
+  // Cannon: aim it by dragging, fire it with a tap.
+  const cannon = { yaw: has.cannon?.yaw ?? 0, lift: 0.2, kick: 0, ready: 0 };
+  if (has.cannon) { solid(C.cylinder(0.2, 0.6), { type: 'cannon' }, CANNON.x, 0.2, CANNON.z); solid(C.ball(0.45), { type: 'cannon' }, CANNON.x, CANNON.y, CANNON.z); }
+  const bed = { y: 0, v: 0 };
+  if (has.trampoline) {
+    const { x, z, r, h } = TRAMPOLINE;
+    const c = solid(C.cylinder(h / 2, r), { type: 'trampoline' }, x, h / 2, z);
+    c.setRestitution(1.02); c.setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max);
+    c.setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
+  }
 
   // Newton's cradle. Equal elastic balls trade velocities, which is identical to them passing
   // through each other: simulate five free pendulums and keep them sorted. No drift, ever.
-  solid(C.cuboid(1.9, 0.1, 0.8), null, CRADLE.x, 0.1, CRADLE.z);
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) solid(C.cylinder(1.2, 0.05), null, CRADLE.x + sx * 1.75, 1.35, CRADLE.z + sz * 0.65);
-  const balls = Array.from({ length: 5 }, (_, i) => ({ a: 0, w: 0, i }));
+  if (has.cradle) solid(C.cuboid(1.9, 0.1, 0.8), null, CRADLE.x, 0.1, CRADLE.z);
+  if (has.cradle) for (const sx of [-1, 1]) for (const sz of [-1, 1]) solid(C.cylinder(1.2, 0.05), null, CRADLE.x + sx * 1.75, 1.35, CRADLE.z + sz * 0.65);
+  const balls = Array.from({ length: has.cradle ? 5 : 0 }, (_, i) => ({ a: 0, w: 0, i }));
   const ballPos = (i, a, out = new Vector3()) => out.set(
     CRADLE.x + (i - 2) * CRADLE.r * 2 + Math.sin(a) * CRADLE.length,
     CRADLE.pivot - Math.cos(a) * CRADLE.length, CRADLE.z);
@@ -186,9 +206,11 @@ export async function createSim(emit = () => {}) {
 
   // Turntable
   const disc = { angle: 0, w: 0.5, body: null };
+  if (has.disc) {
   disc.body = world.createRigidBody(B.kinematicVelocityBased().setTranslation(DISC.x, 0.16 + DISC.h / 2, DISC.z));
   owner.set(world.createCollider(C.cylinder(DISC.h / 2, DISC.r).setFriction(1), disc.body).handle, { type: 'disc' });
   solid(C.cylinder(0.08, 0.9), { type: 'disc' }, DISC.x, 0.08, DISC.z);
+  }
 
   // Wobble bird: a stack of rings on one lazy 2D spring
   const totem = { x: 0, z: 0, vx: 0, vz: 0, parts: [] };
@@ -196,26 +218,28 @@ export async function createSim(emit = () => {}) {
     const k = t ** 1.7;
     return out.set(TOTEM.x + totem.x * k, 0.2 + t * TOTEM.height - (totem.x ** 2 + totem.z ** 2) * 0.24 * t * t, TOTEM.z + totem.z * k);
   };
-  for (const [t, r] of [[0.08, 0.62], [0.35, 0.54], [0.62, 0.45], [1, 0.46]]) {
+  if (has.totem) for (const [t, r] of [[0.08, 0.62], [0.35, 0.54], [0.62, 0.45], [1, 0.46]]) {
     const body = kinematic(C.ball(r).setRestitution(0.6).setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS), { type: 'totem' }, ...totemAt(t).toArray());
     totem.parts.push({ t, body });
   }
 
-  const sim = { world, items, balls, ballPos, disc, totem, totemAt, bars, cells, held: null, time: 0, tidying: null };
+  const sim = { plan, has, cannon, bed, rules: { fragile: 'china', bouncy: false }, world, items, balls, ballPos, disc, totem, totemAt, bars, cells, held: null, time: 0, tidying: null };
 
   function spawn(h, extra = false) {
     const q = new Quaternion().setFromAxisAngle(UP, h.yaw ?? 0);
     const desc = B.dynamic().setTranslation(h.x, h.y, h.z).setRotation(q)
       .setAngularDamping(h.kind === 'marble' ? 0.5 : h.kind === 'roly' ? 0.7 : 0.35).setLinearDamping(0.04)
-      .setCcdEnabled(h.kind === 'marble' || h.kind === 'domino');
+      .setCcdEnabled(['marble', 'domino', 'shot', 'coin'].includes(h.kind));
     if (h.kind === 'roly') desc.setAdditionalMassProperties(1.1, { x: 0, y: -0.34, z: 0 }, { x: 0.13, y: 0.1, z: 0.13 }, { x: 0, y: 0, z: 0, w: 1 });
     const body = world.createRigidBody(desc);
     const item = {
       ...h, extra, body, home: { p: new Vector3(h.x, h.y, h.z), q },
-      half: h.r ?? HALF[h.kind], p: new Vector3(h.x, h.y, h.z), q: q.clone(), pp: new Vector3(h.x, h.y, h.z), pq: q.clone(),
+      half: h.r ?? (h.kind === 'plank' ? h.h / 2 : HALF[h.kind]) ?? h.size ?? 0.1, p: new Vector3(h.x, h.y, h.z), q: q.clone(), pp: new Vector3(h.x, h.y, h.z), pq: q.clone(),
       v: new Vector3(), quiet: 0, squash: 0, squashV: 0, axis: UP.clone(),
     };
-    for (const s of shapesFor(h)) owner.set(world.createCollider(s, body).handle, { type: 'item', item });
+    if (h.kind === 'balloon') body.setLinearDamping(1.3);
+    if (h.kind === 'coin' || h.kind === 'plate' || h.kind === 'pin') body.setAngularDamping(0.8);
+    for (const s of shapesFor(h)) { const c = world.createCollider(s, body); owner.set(c.handle, { type: 'item', item }); if (sim.rules.bouncy) springy(c, true); }
     items.add(item);
     return item;
   }
@@ -226,6 +250,117 @@ export async function createSim(emit = () => {}) {
     if (sim.held?.item === item) sim.held = null;
     emit('remove', { item });
   }
+
+  // ---- rules ----
+  const loose = new Map(); // collider handle -> its own restitution, while everything is bouncy
+  function springy(c, on) {
+    if (on && !loose.has(c.handle)) { loose.set(c.handle, c.restitution()); c.setRestitution(0.93); c.setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max); }
+    if (!on && loose.has(c.handle)) { c.setRestitution(loose.get(c.handle)); c.setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Average); loose.delete(c.handle); }
+  }
+  sim.setRules = rules => {
+    Object.assign(sim.rules, rules);
+    g = GRAVITY * GRAVITIES[sim.rules.gravity ?? 'earth'];
+    world.gravity = { x: 0, y: -g, z: 0 };
+    for (const it of items) {
+      for (let i = 0; i < it.body.numColliders(); i++) springy(it.body.collider(i), !!sim.rules.bouncy);
+      it.quiet = sim.time + 0.1;
+      if (it.body.isEnabled()) it.body.wakeUp();
+      if (g === 0 && it.body.isEnabled() && !it.fly) it.body.applyImpulse(v1.set(Math.random() - 0.5, 1 + Math.random(), Math.random() - 0.5).multiplyScalar(it.body.mass() * 0.7), true);
+    }
+  };
+  Object.defineProperty(sim, 'g', { get: () => g });
+  sim.setLamps = on => { for (const k in lamps) for (const c of lamps[k]) c.setEnabled(!!on[k]); };
+  sim.setLamps(plan.look.lamps);
+
+  // ---- breaking ----
+  const solidOf = it => {
+    switch (it.kind) {
+      case 'block': return [box(it.w, BLOCK, BLOCK)];
+      case 'domino': return [box(DOMINO.x, DOMINO.y, DOMINO.z)];
+      case 'plank': return [box(it.w, it.h, it.d)];
+      case 'drum': return [turnedSolid([[0.45, -0.45], [0.45, 0.45]], 14)];
+      case 'pin': return [turnedSolid(PIN.filter((_, i) => i !== 3), 8)];
+      case 'wedge': return [roof(1.6, -0.25, 0.35, 0.7)];
+      case 'plate': return [turnedSolid([[0.5, -0.045], [0.52, 0.045]], 16)];
+      case 'arch': return [box(1.7, 0.35, 0.7, new Vector3(0, 0.225, 0)), box(0.42, 0.45, 0.7, new Vector3(-0.64, -0.175, 0)), box(0.42, 0.45, 0.7, new Vector3(0.64, -0.175, 0))];
+    }
+  };
+  const breaks = (it, blast) => CHINA[it.kind] && sim.rules.fragile !== 'off' ? CHINA[it.kind] : WOOD[it.kind] && sim.rules.fragile === 'all' ? WOOD[it.kind] * (blast ? 0.6 : 1) : Infinity;
+  const debris = () => [...items].filter(it => it.debris);
+  sim.smash = (it, from = null, force = 4) => {
+    if (it.broken || !items.has(it)) return;
+    if (it === sim.held?.item) sim.held = null;
+    const at = new Vector3().copy(it.body.translation()), q = quat(it.body.rotation()), vel = new Vector3().copy(it.body.linvel());
+    const push = p => { const d = p.clone().sub(from ?? at); d.y += 0.25; return d.normalize().multiplyScalar(force * (0.4 + Math.random() * 0.6)).addScaledVector(vel, 0.45); };
+    const throwOut = (h, local, spin = 9) => {
+      const p = local.clone().applyQuaternion(q).add(at);
+      p.y = Math.max(p.y, 0.05);
+      const s = spawn({ ...h, x: p.x, y: p.y, z: p.z }, true);
+      s.debris = true;
+      s.body.setRotation(q, true); s.q.copy(q); s.pq.copy(q);
+      s.body.setLinvel(push(p), true); s.v.copy(s.body.linvel());
+      s.body.setAngvel({ x: (Math.random() - 0.5) * spin, y: (Math.random() - 0.5) * spin, z: (Math.random() - 0.5) * spin }, true);
+      s.quiet = sim.time + 0.12;
+      return s;
+    };
+    it.body.setEnabled(false);
+    it.broken = true;
+    it.fuse = null;
+    if (it.kind === 'jelly') {
+      const r = (it.r ?? 0.5) * 0.6;
+      if (r > 0.17) for (let i = 0; i < 3; i++) throwOut({ kind: 'jelly', r, index: it.index }, new Vector3(Math.cos(i * 2.1) * r, i * 0.1, Math.sin(i * 2.1) * r));
+    } else if (it.kind === 'vase' || it.kind === 'pig') {
+      const pig = it.kind === 'pig', parts = shell(pig ? EGG : VASE, 7, 0.05);
+      const lay = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2);
+      for (const s of parts) {
+        if (pig) { s.at.applyQuaternion(lay); for (const f of s.faces) for (const p of f.pts) if (!p.done) { p.applyQuaternion(lay); p.done = true; } }
+        throwOut({ kind: 'shard', of: it, faces: s.faces, size: s.size }, s.at);
+      }
+      if (pig) for (let i = 0; i < 9; i++) throwOut({ kind: 'coin', index: 0 }, new Vector3((i % 3 - 1) * 0.2, (Math.floor(i / 3) - 1) * 0.15, (i % 2 - 0.5) * 0.2), 14);
+    } else if (it.kind !== 'balloon' && it.kind !== 'bomb') {
+      const hit = from ? from.clone().sub(at).applyQuaternion(q.clone().invert()).clampLength(0, 0.4) : null;
+      const solids = solidOf(it), n = { plate: 9, block: 8, drum: 8, pin: 5, domino: 4, plank: 6 }[it.kind] ?? 3;
+      for (const s of solids) for (const c of shatter(s, n, hit)) throwOut({ kind: 'shard', of: it, faces: c.faces, size: c.size }, c.at);
+    }
+    for (const old of debris().slice(0, -170)) remove(old);
+    emit('break', { item: it, at, force });
+    if (it.extra) remove(it);
+  };
+
+  // ---- bang ----
+  sim.light = (it, time = 2) => { if (it.kind === 'bomb' && !it.broken && it.fuse == null) { it.fuse = time; emit('fuse', { item: it }); } };
+  sim.blast = (at, power = 1, reach = 5.2) => {
+    for (const it of [...items]) {
+      if (it.broken || it.fly || it.tube || !it.body.isEnabled()) continue;
+      const d = v1.copy(it.body.translation()).sub(at), dist = d.length(), k = 1 - dist / reach;
+      if (k <= 0) continue;
+      if (it.kind === 'bomb') sim.light(it, 0.12 + dist * 0.06);
+      if (it.kind === 'balloon' && k > 0.35) { sim.smash(it); continue; }
+      const dv = 21 * power * k * k + 2 * k;
+      if (dv > breaks(it, true)) { sim.smash(it, at.clone(), 4 + dv * 0.5); continue; }
+      d.y += 0.5 + dist * 0.25;
+      d.normalize().multiplyScalar(it.kind === 'roly' || it.kind === 'ball' ? dv * 0.75 : dv);
+      const v = it.body.linvel();
+      it.body.setLinvel({ x: v.x + d.x, y: v.y + d.y, z: v.z + d.z }, true);
+      it.v.copy(it.body.linvel()); // the push itself is not a hit
+      it.body.setAngvel({ x: (Math.random() - 0.5) * 16 * k, y: (Math.random() - 0.5) * 10 * k, z: (Math.random() - 0.5) * 16 * k }, true);
+    }
+    if (has.totem) { totem.vx += (TOTEM.x - at.x) * 5 * power; totem.vz += (TOTEM.z - at.z) * 5 * power; }
+    if (has.cradle) balls[at.x < CRADLE.x ? 4 : 0].w += Math.sign(CRADLE.x - at.x) * 4 * power;
+    if (has.disc) disc.w += 6 * power;
+    emit('blast', { at, power });
+  };
+  sim.muzzle = (out = new Vector3()) => out.set(Math.sin(cannon.yaw) * Math.cos(cannon.lift), Math.sin(cannon.lift), -Math.cos(cannon.yaw) * Math.cos(cannon.lift));
+  sim.aim = (dYaw, dLift) => { cannon.yaw = clamp(cannon.yaw + dYaw, -2.2, 2.2); cannon.lift = clamp(cannon.lift + dLift, 0, 1.15); };
+  sim.fire = () => {
+    if (sim.time < cannon.ready || sim.tidying) return false;
+    cannon.ready = sim.time + 0.28; cannon.kick = 1;
+    const dir = sim.muzzle(), p = dir.clone().multiplyScalar(CANNON.barrel + 0.15).add(v1.set(CANNON.x, CANNON.y, CANNON.z));
+    const shot = sim.add('shot', { x: p.x, y: p.y, z: p.z });
+    shot.body.setLinvel(dir.multiplyScalar(21), true); shot.v.copy(shot.body.linvel()); shot.quiet = sim.time + 0.05;
+    emit('fire', { at: p });
+    return true;
+  };
 
   // ---- pointer ----
   sim.pick = (origin, dir, radius = 0) => {
@@ -311,6 +446,8 @@ export async function createSim(emit = () => {}) {
     h.item.body.setLinvel(v, true);
   };
   sim.poke = (item, point, dir) => {
+    if (item.kind === 'bomb') return sim.light(item);
+    if (item.kind === 'balloon') return sim.smash(item);
     const m = item.body.mass();
     v1.set(dir.x, 0, dir.z).normalize();
     if (item.kind === 'domino') {
@@ -344,17 +481,19 @@ export async function createSim(emit = () => {}) {
   sim.rattle = power => {
     for (const it of items) {
       if (!it.body.isEnabled()) continue;
+      it.quiet = Math.max(it.quiet, sim.time + 0.02);
       const v = it.body.linvel(), w = it.body.angvel(), k = power * (0.75 + Math.random() * 0.5);
       it.body.setLinvel({ x: v.x + (Math.random() - 0.5) * 3 * k, y: v.y + 8.5 * k, z: v.z + (Math.random() - 0.4) * 3 * k }, true);
       it.body.setAngvel({ x: w.x + (Math.random() - 0.5) * 9 * k, y: w.y + (Math.random() - 0.5) * 6 * k, z: w.z + (Math.random() - 0.5) * 9 * k }, true);
     }
+    for (const it of items) it.v.copy(it.body.linvel());
     totem.vx += (Math.random() - 0.5) * 22 * power; totem.vz += 12 * power;
-    balls[0].w -= 3.2 * power;
+    if (has.cradle) balls[0].w -= 3.2 * power;
     disc.w += 5 * power;
   };
   sim.pump = () => {
     if (sim.tidying) return false;
-    const near = [...items].filter(it => it.kind === 'marble' && !it.tube && it !== sim.held?.item)
+    const near = [...items].filter(it => it.kind === 'marble' && !it.tube && !it.fly && it !== sim.held?.item)
       .sort((a, b) => a.p.distanceToSquared(TUBE.points[0]) - b.p.distanceToSquared(TUBE.points[0]))[0];
     if (!near) return false;
     near.body.setEnabled(false);
@@ -405,12 +544,12 @@ export async function createSim(emit = () => {}) {
   };
   // Tap a meeple and it hops onto the tile you touched last.
   sim.hop = item => {
-    if (!sim.lastCell || item.fly) return false;
+    if (!sim.lastCell || item.fly || g < 1) return false;
     const { x, z } = cellPos(sim.lastCell.i);
     const time = 0.52, p = item.body.translation(), y = MAT.thick + MAT.tile + item.half + 0.02;
     item.body.setRotation(carryPose(item), true);
     item.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-    item.body.setLinvel({ x: (x - p.x) / time, y: (y - p.y) / time + GRAVITY * time / 2, z: (z - p.z) / time }, true);
+    item.body.setLinvel({ x: (x - p.x) / time, y: (y - p.y) / time + g * time / 2, z: (z - p.z) / time }, true);
     item.hop = { until: sim.time + time, x, y, z };
     return true;
   };
@@ -423,15 +562,18 @@ export async function createSim(emit = () => {}) {
     for (const it of [...items]) if (it.extra) remove(it);
     const order = [...items].sort((a, b) => a.home.p.y - b.home.p.y || a.home.p.x - b.home.p.x);
     order.forEach((it, i) => {
+      const mend = it.broken;
+      it.broken = false; it.fuse = null;
+      if (mend) { it.p.copy(it.home.p); it.p.y += 6; it.q.copy(it.home.q); it.pp.copy(it.p); }
       it.body.setEnabled(false);
       it.tube = it.hop = null;
-      it.fly = { delay: i * (fromSky ? 0.03 : 0.02), t: 0, landed: false, p: it.p.clone(), q: it.q.clone() };
+      it.fly = { delay: i * Math.min(fromSky ? 0.03 : 0.02, 1.3 / order.length), t: 0, landed: false, p: it.p.clone(), q: it.q.clone() };
       if (fromSky) {
         it.fly.p.copy(it.home.p).add(v1.set((Math.random() - 0.5) * 2, 9 + Math.random() * 2, 0));
-        it.fly.q.setFromAxisAngle(v1.set(Math.random(), Math.random(), Math.random()).normalize(), 2.5);
+        it.fly.q.setFromAxisAngle(v1.set(0.01 + Math.random(), Math.random(), Math.random()).normalize(), 2.5);
         it.p.copy(it.fly.p); it.pp.copy(it.p);
       }
-      it.fly.arc = fromSky ? 0 : 1.2 + it.fly.p.distanceTo(it.home.p) * 0.25;
+      it.fly.arc = fromSky || mend ? 0 : 1.2 + it.fly.p.distanceTo(it.home.p) * 0.25;
     });
     totem.vx += 3;
     sim.tidying = order;
@@ -466,26 +608,33 @@ export async function createSim(emit = () => {}) {
   }
 
   // ---- extra toys ----
-  const DROPS = ['jelly', 'block', 'marble', 'drum', 'roly', 'arch', 'wedge', 'marble'];
-  let drops = 0;
-  sim.drop = () => {
-    const extras = [...items].filter(it => it.extra);
-    if (extras.length >= 28) remove(extras[0]);
-    const kind = DROPS[drops++ % DROPS.length];
-    const h = { kind, x: -1 + Math.random() * 5, y: 6.5, z: 0.4 + Math.random() * 2, yaw: Math.random() * 6, index: drops };
-    if (kind === 'block') Object.assign(h, { text: '!?&*'[drops % 4], w: BLOCK });
+  let made = 0;
+  sim.add = (kind, at = {}) => {
+    const extras = [...items].filter(it => it.extra && !it.debris);
+    if (extras.length >= 40) remove(extras[0]);
+    const i = made++, h = { kind, x: -1.5 + Math.random() * 5, y: 6.5, z: 0.4 + Math.random() * 2.4, yaw: Math.random() * 6, index: i, ...at };
+    if (kind === 'block') Object.assign(h, { text: '!?&*'[i % 4], w: BLOCK });
+    if (kind === 'plank') Object.assign(h, PLANK);
     if (kind === 'jelly') h.r = 0.34 + Math.random() * 0.3;
+    if (kind === 'balloon') h.y = 1.5;
     const item = spawn(h, true);
-    item.body.setAngvel({ x: Math.random() * 6 - 3, y: 2, z: Math.random() * 6 - 3 }, true);
+    if (!ROUND.has(kind) && kind !== 'balloon' && !CHINA[kind]) item.body.setAngvel({ x: Math.random() * 6 - 3, y: 2, z: Math.random() * 6 - 3 }, true);
     return item;
+  };
+  let bag = [];
+  sim.drop = () => {
+    if (!bag.length) bag = ['jelly', 'block', 'marble', 'drum', 'roly', 'arch', 'wedge', 'bomb', 'vase', 'ball', 'balloon', 'pig', 'plank', 'pin'].sort(() => Math.random() - 0.5);
+    return sim.add(bag.pop());
   };
 
   // ---- step ----
   function stepCradle() {
+    if (!has.cradle) return;
     const pull = sim.pull;
     for (const b of balls) {
-      b.w -= (GRAVITY / CRADLE.length) * Math.sin(b.a) * STEP;
+      b.w -= (g / CRADLE.length) * Math.sin(b.a) * STEP;
       b.w *= 1 - 0.07 * STEP;
+      if (sim.tidying) { b.a *= 0.97; b.w *= 0.97; }
       b.a += b.w * STEP;
     }
     let clack = 0;
@@ -502,6 +651,7 @@ export async function createSim(emit = () => {}) {
     balls.forEach((b, i) => ballBodies[i].setNextKinematicTranslation(ballPos(i, b.a, v1)));
   }
   function stepDisc() {
+    if (!has.disc) return;
     if (sim.spin != null) disc.w += (clamp(sim.spin, -26, 26) - disc.w) * 0.25;
     else disc.w -= disc.w * 0.28 * STEP + Math.sign(disc.w) * Math.min(Math.abs(disc.w), 0.12 * STEP);
     const before = Math.floor(disc.angle / (Math.PI / 8));
@@ -530,10 +680,11 @@ export async function createSim(emit = () => {}) {
     b.wakeUp();
     v1.copy(target).sub(b.translation()).multiplyScalar(16).clampLength(0, 28);
     v2.copy(b.linvel());
-    v2.y -= GRAVITY * STEP; // about to be added by the solver
+    const pull = g * b.gravityScale();
+    v2.y -= pull * STEP; // about to be added by the solver
     v1.sub(v2).clampLength(0, 420 * STEP); // finite strength, so toys shove instead of tunneling
     v2.add(v1);
-    v2.y += 2 * GRAVITY * STEP;
+    v2.y += 2 * pull * STEP;
     b.setLinvel(v2, true);
     if (pose) {
       q1.copy(pose).multiply(q2.copy(b.rotation()).invert());
@@ -549,6 +700,21 @@ export async function createSim(emit = () => {}) {
     sim.time += STEP;
     for (const it of items) { it.pp.copy(it.p); it.pq.copy(it.q); }
     stepCradle(); stepDisc(); stepTotem();
+    cannon.kick = Math.max(0, cannon.kick - STEP * 4);
+    bed.v += (-500 * bed.y - 9 * bed.v) * STEP; bed.y += bed.v * STEP;
+    const magnet = sim.held?.item.kind === 'magnet' ? sim.held.item : null;
+    for (const it of items) {
+      if (!it.body.isEnabled()) continue;
+      if (it.kind === 'balloon' && it !== sim.held?.item) { // rises, then bobs at head height
+        const y = it.body.translation().y;
+        it.body.setGravityScale(g ? clamp((y - 3.9) * 0.6, -0.35, 0.5) : 1, true);
+      }
+      if (magnet && (it.kind === 'coin' || it.kind === 'shot' || it.kind === 'bomb')) {
+        v1.set(0, -0.5, 0).applyQuaternion(magnet.q).add(magnet.p).sub(it.body.translation());
+        const d = v1.length();
+        if (d < 3.6) it.body.applyImpulse(v1.normalize().multiplyScalar(it.body.mass() * Math.min(130, 90 / (d * d + 0.25)) * STEP), true);
+      }
+    }
     if (sim.held) stepHeld();
     if (sim.tidying) stepTidy();
     world.step(queue);
@@ -558,6 +724,7 @@ export async function createSim(emit = () => {}) {
       const thing = a?.item ? a : b, other = thing === a ? b : a;
       if (!thing?.item || !other) return;
       const speed = thing.item.v.length();
+      if (other.type === 'trampoline' && speed > 1.2) { bed.v -= Math.min(speed, 12) * 0.9; emit('sproing', { speed }); }
       if (other.type === 'bar') emit('chime', { i: other.i, speed });
       if (other.type === 'totem' && speed > 1 && !sim.lean) {
         totem.vx += thing.item.v.x * 0.8; totem.vz += thing.item.v.z * 0.8;
@@ -567,6 +734,11 @@ export async function createSim(emit = () => {}) {
 
     let rolling = 0;
     for (const it of [...items]) {
+      if (it.broken) continue;
+      if (it.fuse != null) {
+        it.fuse -= STEP;
+        if (it.fuse <= 0) { const at = it.p.clone(); sim.smash(it); sim.blast(at); continue; }
+      }
       if (it.tube) {
         const t = it.tube;
         t.t += STEP / 1.1;
@@ -587,7 +759,7 @@ export async function createSim(emit = () => {}) {
         v1.copy(it.body.linvel());
         // A sudden change of velocity is a hit, whatever caused it.
         v2.copy(v1).sub(it.v);
-        v2.y += GRAVITY * STEP;
+        v2.y += g * it.body.gravityScale() * STEP;
         const jolt = v2.length();
         it.v.copy(v1);
         if (it.hop && sim.time >= it.hop.until) {
@@ -599,11 +771,16 @@ export async function createSim(emit = () => {}) {
           it.quiet = sim.time + 0.06;
           emit('hit', { item: it, speed: jolt });
         }
+        if (jolt > breaks(it) && sim.time > 0.4 && sim.held?.item !== it) { sim.smash(it, null, Math.min(7, 1.5 + jolt * 0.3)); continue; }
         if (it.kind === 'jelly' && jolt > 0.4) {
           it.axis.copy(v2).normalize();
           it.squashV += Math.min(jolt, 12) * 0.9;
         }
         if (it.kind === 'marble' && Math.abs(v1.y) < 0.4) rolling += Math.min(6, Math.hypot(v1.x, v1.z));
+        if (g < 5) { // nothing pulls strays back, so turn them around at the edge of the room
+          const { x, y, z } = it.p;
+          if ((Math.abs(x) > 9.5 && x * v1.x > 0) || (y > 6 && v1.y > 0) || (z > 5.5 && v1.z > 0) || (g === 0 && y < -1 && v1.y < 0)) it.body.setLinvel({ x: Math.abs(x) > 9.5 ? -v1.x * 0.6 : v1.x, y: y > 6 ? -Math.abs(v1.y) * 0.6 : y < -1 ? 1.5 : v1.y, z: z > 5.5 ? -Math.abs(v1.z) * 0.6 : v1.z }, true);
+        }
         if (it.p.y < -7) {
           if (it.extra) { remove(it); continue; }
           // Fell off the desk: drop it back in from above.
@@ -618,6 +795,7 @@ export async function createSim(emit = () => {}) {
     sim.rolling = rolling;
   };
 
-  for (const h of homes()) spawn(h);
+  for (const h of plan.toys) spawn(h);
+  sim.free = () => world.free();
   return sim;
 }

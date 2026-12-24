@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Rattle the Desk</title>
-<meta name="claude:search" content="Rattle the Desk is a 3D desk full of physical toys to play with. Knock over letter blocks and dominoes, pull a Newton's cradle, send marbles down musical stairs, spin a turntable, lay landscape tiles with wooden meeples, and hold the big red button to make everything jump. Bright painted-wood look with a day and night mode. A fidget toy box and physics sandbox.">
+<meta name="claude:search" content="Rattle the Desk is a 3D desk full of physical toys to play with. Knock over letter blocks and dominoes, pull a Newton's cradle, send marbles down musical stairs, spin a turntable, lay landscape tiles with wooden meeples, and hold the big red button to make everything jump. Light bombs, fire a cannon, smash china, and build random tables with your own wallpaper, lamps and gravity. A fidget toy box and physics sandbox.">
 <meta name="description" content="A desk full of physical toys to poke, stack, spin and rattle.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1c5a49">
@@ -11,16 +11,19 @@
 </head>
 <body>
 <h1 class="unseen">Rattle the Desk</h1>
-<canvas id="desk" aria-label="A desk covered in toys. Drag, tap and flick them. Keyboard: space rattles the desk, T tidies up, N drops a toy, L switches the lights, M sends a marble up."></canvas>
+<canvas id="desk" aria-label="A desk covered in toys. Drag, tap and flick them. Keyboard: space rattles the desk, T tidies up, N drops a toy, R sets a new random table, B opens the toy box, L switches the lights, M sends a marble up, F fires the cannon."></canvas>
 <p id="tag" role="status"></p>
 <p id="hello">Grab anything. Flick it, stack it, spin it.</p>
 <nav id="bar" aria-label="Desk controls">
-  <button id="tidy" class="wide blue"><svg viewBox="0 0 24 24"><path d="M3 21h18v-5H3zM5 14h6V8H5zM13 14h6V8h-6zM9 6h6V1H9z"/></svg>Tidy up</button>
-  <button id="drop" class="wide yolk"><svg viewBox="0 0 24 24"><path d="M9 1h6v7h5l-8 8-8-8h5zM3 18h18v4H3z"/></svg>Drop a toy</button>
-  <button id="lights" class="arch pink" aria-label="Lights off"><svg viewBox="0 0 24 24"><path d="M12 2a9 9 0 0 1 9 9H3a9 9 0 0 1 9-9zM9 13h6a3 3 0 0 1-6 0zM11 18h2v4h-2z"/></svg></button>
+  <button id="tidy" class="wide blue"><svg viewBox="0 0 24 24"><path d="M3 21h18v-5H3zM5 14h6V8H5zM13 14h6V8h-6zM9 6h6V1H9z"/></svg><span>Tidy up</span></button>
+  <button id="drop" class="wide yolk"><svg viewBox="0 0 24 24"><path d="M9 1h6v7h5l-8 8-8-8h5zM3 18h18v4H3z"/></svg><span>Drop a toy</span></button>
+  <button id="shuffle" class="wide green"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M5 2h14a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V5a3 3 0 0 1 3-3zm2.5 3a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.400zM12 9.800a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.400zm4.5 4.800a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.400z"/></svg><span>New table</span></button>
+  <button id="lights" class="arch pink" aria-label="Day or night"><svg viewBox="0 0 24 24"><path d="M12 2a9 9 0 0 1 9 9H3a9 9 0 0 1 9-9zM9 13h6a3 3 0 0 1-6 0zM11 18h2v4h-2z"/></svg></button>
   <button id="sound" class="round cream" aria-label="Mute" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 8h5l7-6v20l-7-6H2z"/><path class="wave" d="M17 7a6 6 0 0 1 0 10M20 4a10 10 0 0 1 0 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path class="cross" d="M17 9l5 6M22 9l-5 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></button>
+  <button id="open" class="wide pine" aria-expanded="false" aria-controls="box"><svg viewBox="0 0 24 24"><path d="M2 10h20v11H2zM1 5l10-3 1 6H2zM13 8l2-6 8 4-1 2z"/></svg><span>Toy box</span></button>
   <button id="rattle" class="wide red">Rattle the desk</button>
 </nav>
+<aside id="box" aria-label="Toy box" hidden></aside>
 <div id="wait">Unpacking the toys</div>
 <script type="module" src="./src/main.js"></script>
 </body>

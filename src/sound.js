@@ -69,6 +69,15 @@ function strike(partials, gain, x = 0, grit = 0, gritHz = 2500) {
     s.start(t, Math.random() * 0.9, 0.05);
   }
 }
+// Filtered noise that fades: smoke, hiss and rubble
+function gust(hz, time, gain, x = 0, to = hz, type = 'lowpass') {
+  const t = ctx.currentTime, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  s.buffer = noise; s.loop = true;
+  f.type = type; f.frequency.setValueAtTime(hz, t); f.frequency.exponentialRampToValueAtTime(to, t + time);
+  g.gain.setValueAtTime(1, t); g.gain.exponentialRampToValueAtTime(0.001, t + time);
+  s.connect(f).connect(g).connect(lane(gain, x));
+  s.start(t, Math.random() * 0.9); s.stop(t + time);
+}
 function glide(from, to, time, gain, x = 0, type = 'sine') {
   const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
   o.type = type;
@@ -93,6 +102,18 @@ const SOUNDS = {
   meeple: (v, x, w) => strike(wood(1250 * w, 0.045), 0.4 * v, x, 0.6, 3600),
   marble: (v, x, w) => strike([[2900 * w, 0.5, 0.05], [5300 * w, 0.35, 0.03]], 0.32 * v, x, 0.4, 5200),
   jelly: (v, x, w) => glide(300 * w, 95 * w, 0.17, 0.5 * v, x),
+  plank: (v, x, w) => strike(wood(460 * w, 0.1), 0.45 * v, x, 0.6, 1600),
+  pin: (v, x, w) => strike(wood(820 * w, 0.11), 0.5 * v, x, 0.5, 2600),
+  ball: (v, x, w) => strike(wood(150 * w, 0.14), 0.6 * v, x, 0.5, 700),
+  shot: (v, x, w) => strike([[620 * w, 0.5, 0.14], [1710 * w, 0.3, 0.09]], 0.4 * v, x, 0.5, 1400),
+  bomb: (v, x, w) => strike([[310 * w, 0.6, 0.14], [890 * w, 0.3, 0.1]], 0.45 * v, x, 0.4, 1200),
+  vase: (v, x, w) => strike([[1240 * w, 0.5, 0.16], [3110 * w, 0.3, 0.09]], 0.34 * v, x, 0.2, 5000),
+  plate: (v, x, w) => strike([[1820 * w, 0.5, 0.14], [4230 * w, 0.3, 0.08]], 0.34 * v, x, 0.25, 5600),
+  pig: (v, x, w) => { strike([[900 * w, 0.5, 0.12], [2300 * w, 0.3, 0.07]], 0.4 * v, x); strike(bell(3400 * w, 0.14), 0.08 * v, x); },
+  coin: (v, x, w) => strike([[4100 * w, 0.4, 0.22], [6650 * w, 0.3, 0.16], [9300 * w, 0.15, 0.08]], 0.2 * v, x),
+  magnet: (v, x, w) => strike([[740 * w, 0.5, 0.16], [2050 * w, 0.35, 0.12]], 0.4 * v, x, 0.4, 2200),
+  balloon: (v, x, w) => glide(210 * w, 150 * w, 0.09, 0.3 * v, x),
+  shard: (v, x, w) => strike([[2600 * w * w, 0.4, 0.05], [5200 * w, 0.2, 0.03]], 0.16 * v, x, 0.4, 4600),
   roly: (v, x, w) => { strike(wood(260 * w, 0.12), 0.45 * v, x, 0.4, 900); strike(bell(2093 * w, 0.5), 0.05 * v, x); },
 };
 export function play(name, { speed = 1, x = 0, i = 0, n = 1 } = {}) {
@@ -116,6 +137,18 @@ export function play(name, { speed = 1, x = 0, i = 0, n = 1 } = {}) {
     case 'lay': return strike(wood(610 * w, 0.06), 0.5, x, 0.8, 2600);
     case 'turn': return strike(wood(860 * w, 0.045), 0.36, x, 0.6, 3300);
     case 'match': [0, 4, 7].forEach((s, k) => setTimeout(() => strike(bell(698.5 * 2 ** (s / 12), 0.9), 0.17, x), 70 + k * 70)); return;
+    case 'crash': {
+      strike([[2100 * w, 0.4, 0.2], [3370 * w, 0.4, 0.26], [5480 * w, 0.3, 0.16], [7900 * w, 0.2, 0.1]], 0.45, x, 1, 5200);
+      gust(6500, 0.22, 0.3, x, 3000, 'highpass');
+      for (let k = 0; k < 5; k++) setTimeout(() => strike([[(2400 + Math.random() * 3600), 0.5, 0.1]], 0.1, x), 60 + k * 45 + Math.random() * 40);
+      return;
+    }
+    case 'crack': gust(2600, 0.09, 0.5, x, 500); return strike(wood(270 * w, 0.09), 0.6, x, 1, 1500);
+    case 'bang': return gust(5200, 0.09, 0.8, x, 700);
+    case 'sproing': return glide(120 + Math.min(speed, 12) * 14, 260 + Math.min(speed, 12) * 26, 0.24, 0.4, x, 'triangle');
+    case 'fuse': return gust(5200, n, 0.1, x, 7600, 'highpass');
+    case 'fire': gust(1600, 0.24, 0.6, x, 120); return glide(190, 48, 0.24, 0.8, x);
+    case 'blast': gust(2400, 0.9, 1, x, 70); gust(300, 0.5, 0.8, x, 60); return glide(120, 26, 0.75, 1, x);
     case 'boom':
       glide(105, 34, 0.5, 0.95 * speed, x);
       return strike(wood(140, 0.16), 0.8 * speed, x, 1, 500);

@@ -1,8 +1,8 @@
-:root { --ink: #33203a; --cream: #f7ecd9; --pine: #1c5a49; }
+:root { --ink: #33203a; --cream: #f7ecd9; --pine: #1c5a49; --wall: #1c5a49; }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: var(--pine); }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--wall); }
 body { font: 600 17px/1.2 "Familjen Grotesk Variable", system-ui, sans-serif; color: var(--ink); -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
-canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; outline: none; }
+#desk { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; outline: none; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
 
 /* Controls are more toy pieces: flat paint, a solid side, and they press down. */
@@ -20,6 +20,8 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: non
 #bar .yolk { background: #f7b71d; --side: #b67c06; border-radius: 10px; }
 #bar .pink { background: #f3a7b8; --side: #b96a7e; border-radius: 28px 28px 8px 8px; padding: 0 14px; }
 #bar .cream { background: var(--cream); --side: #bfa986; border-radius: 50%; width: 56px; padding: 0; }
+#bar .green { background: #8ccdb2; --side: #4d8f74; border-radius: 26px 10px 26px 10px; }
+#bar .pine { background: #e2452c; --side: #96240f; color: #fff; border-radius: 10px 10px 26px 10px; }
 #bar .red { background: #e2452c; --side: #96240f; color: #fff; border-radius: 26px; }
 /* The real red button is on the desk; this twin appears for keyboard users. */
 #rattle:not(:focus-visible) { position: absolute; opacity: 0; pointer-events: none !important; }
@@ -28,14 +30,64 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: non
 
 #tag { position: fixed; left: 0; top: 0; margin: 0; padding: 7px 13px 8px; background: var(--ink); color: var(--cream); border-radius: 4px 14px 14px 14px; font-size: 15px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .14s; }
 #tag.on { opacity: 1; }
-#hello { position: fixed; left: 50%; top: clamp(16px, 4vh, 36px); translate: -50% 0; margin: 0; width: max-content; max-width: calc(100vw - 32px); text-align: center; font: 400 clamp(20px, 2.4vw, 30px)/1.15 "Bagel Fat One", sans-serif; color: var(--cream); pointer-events: none; transition: opacity .5s; }
+#hello { position: fixed; left: 50%; top: clamp(16px, 4vh, 36px); translate: -50% 0; margin: 0; width: max-content; max-width: calc(100vw - 32px); text-align: center; font: 400 clamp(18px, 2vw, 25px)/1.15 "Bagel Fat One", sans-serif; color: var(--cream); background: var(--ink); padding: 9px 20px 11px; border-radius: 24px 24px 24px 8px; pointer-events: none; transition: opacity .5s; }
 #hello.gone { opacity: 0; }
-#wait { position: fixed; inset: 0; display: grid; place-items: center; background: var(--pine); color: var(--cream); font: 400 28px "Bagel Fat One", sans-serif; transition: opacity .35s; pointer-events: none; }
-#wait.gone { opacity: 0; visibility: hidden; transition: opacity .35s, visibility 0s .35s; }
+#wait { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; background: var(--wall); color: var(--cream); font: 400 clamp(34px, 6vw, 72px)/1.05 "Bagel Fat One", sans-serif; clip-path: circle(150vmax at 50% 55%); transition: clip-path .5s cubic-bezier(.5, 0, .2, 1); pointer-events: none; z-index: 3; }
+#wait.gone { clip-path: circle(0 at 50% 55%); }
 
-@media (max-width: 560px) {
-  #bar { gap: 8px; }
-  #bar button { padding: 0 13px 2px; font-size: 16px; min-width: 50px; }
-  #bar .wide svg { display: none; }
+/* Toy box: each page is one sheet of colored card, with its tab cut from the same sheet. */
+#box { --card: #f7b71d; --edge: #b67c06; position: fixed; z-index: 2; right: 16px; top: 16px; bottom: 96px; width: 348px; display: flex; flex-direction: column; animation: slide .28s cubic-bezier(.2, .9, .3, 1.15); }
+#box[hidden] { display: none; }
+#box[data-page=Toys] { --card: #8ccdb2; --edge: #4d8f74; }
+#box[data-page=Room] { --card: #f3a7b8; --edge: #b96a7e; }
+#box[data-page=Physics] { --card: #9db6f0; --edge: #5b75b8; }
+@keyframes slide { from { transform: translateX(60px); opacity: 0; } }
+#box button { font: inherit; color: var(--ink); border: 0; cursor: pointer; }
+#box button:focus-visible { outline: 4px solid var(--ink); outline-offset: 2px; }
+#box .tabs { display: flex; gap: 4px; padding: 0 56px 0 10px; align-items: flex-end; }
+#box .tabs button { flex: 1; padding: 8px 4px 9px; border-radius: 12px 12px 0 0; background: #f7b71d; font-size: 15px; transition: padding .12s; }
+#box .tabs button:nth-child(2) { background: #8ccdb2; } #box .tabs button:nth-child(3) { background: #f3a7b8; } #box .tabs button:nth-child(4) { background: #9db6f0; }
+#box .tabs button[aria-selected=true] { padding-bottom: 16px; }
+#box .shut { position: absolute; right: 0; top: -4px; width: 42px; height: 38px; border-radius: 50%; background: var(--ink); color: var(--cream); display: grid; place-items: center; }
+#box .shut svg { width: 18px; }
+#box .page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; background: var(--card); box-shadow: 0 8px 0 var(--edge); border-radius: 14px 14px 26px 14px; padding: 16px 16px 24px; scrollbar-width: thin; scrollbar-color: var(--ink) transparent; }
+#box .page[hidden] { display: none; }
+#box h3 { font: 400 20px/1 "Bagel Fat One", sans-serif; margin: 22px 0 10px; }
+#box .page > h3:first-child { margin-top: 2px; }
+#box .note, #box .name { margin: 0 0 12px; }
+#box .name { font: 400 24px/1.1 "Bagel Fat One", sans-serif; margin: 0; flex: 1; }
+#box .now { display: flex; align-items: center; gap: 10px; margin-top: 22px; }
+#box .plain { background: none; text-decoration: underline; text-underline-offset: 3px; padding: 8px 0; }
+#box .big { width: 100%; height: 58px; color: #fff; background: #e2452c; box-shadow: 0 7px 0 #96240f; border-radius: 29px; font: 400 25px "Bagel Fat One", sans-serif; transition: transform .09s, box-shadow .09s; }
+#box .big:active { transform: translateY(6px); box-shadow: 0 1px 0 #96240f; }
+#box .row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+#box .row button { padding: 0; background: none; position: relative; }
+#box .row canvas { display: block; width: 100%; border-radius: 10px; }
+#box .maps { grid-template-columns: 1fr 1fr; gap: 14px 12px; }
+#box .maps span, #box .toys span { display: block; padding-top: 5px; font-size: 15px; line-height: 1.1; }
+#box .maps canvas, #box .swatches canvas { box-shadow: 0 4px 0 var(--edge); transition: transform .09s, box-shadow .09s; }
+#box .toys { grid-template-columns: repeat(3, 1fr); }
+#box .toys canvas { background: #d3ebdd; }
+#box .toys button { transition: transform .09s; } #box .toys button:active { transform: scale(.92); }
+#box .words { grid-template-columns: repeat(auto-fit, minmax(74px, 1fr)); gap: 8px; }
+#box .two { grid-template-columns: 1fr 1fr; }
+#box .words button { min-height: 44px; padding: 6px 8px; background: #fff8; border-radius: 10px; box-shadow: 0 4px 0 var(--edge); font-size: 15px; transition: transform .09s, box-shadow .09s; }
+#box .words button[aria-pressed=true] { background: var(--ink); color: #fff; transform: translateY(3px); box-shadow: 0 1px 0 var(--edge); }
+#box .dots { grid-template-columns: repeat(8, 1fr); gap: 6px; }
+#box .chip { display: block; aspect-ratio: 1; border-radius: 50%; }
+#box .strip { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; margin-bottom: 5px; }
+/* The chosen one is pressed in and ringed. */
+#box .maps [aria-pressed=true] canvas, #box .swatches [aria-pressed=true] canvas { transform: translateY(3px); box-shadow: 0 0 0 4px var(--ink); }
+#box .dots [aria-pressed=true] .chip { box-shadow: 0 0 0 3px var(--card), 0 0 0 6px var(--ink); }
+
+@media (max-width: 760px) {
+  #box { left: 8px; right: 8px; width: auto; top: auto; bottom: 88px; height: 50vh; }
+  @keyframes slide { from { transform: translateY(60px); opacity: 0; } }
+  #bar { gap: 7px; }
+  #bar button { padding: 0 0 2px; width: 52px; min-width: 0; }
+  #bar .cream, #bar .pink { width: 52px; padding: 0; }
+  #bar .cream { height: 52px; }
+  #bar .wide span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #bar #rattle { width: auto; padding: 0 14px 2px; }
 }
-@media (prefers-reduced-motion: reduce) { #bar button { transition: none; } }
+@media (prefers-reduced-motion: reduce) { #bar button, #box, #box button { transition: none; animation: none; } #wait { transition: opacity .15s; } #wait.gone { opacity: 0; clip-path: none; visibility: hidden; } }

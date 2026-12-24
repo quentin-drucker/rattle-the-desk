@@ -1,15 +1,22 @@
 // Models, painted textures and materials. Everything is drawn or turned here; nothing is imported.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { BLOCK, DOMINO, MARBLE, MAT, TILES } from './sim.js';
+import { BLOCK, DOMINO, MARBLE, MAT, TILES, VASE, PIN } from './sim.js';
+import { COIN } from './tables.js';
 
-export const INK = '#33203a', CREAM = '#f7ecd9', TOMATO = '#e2452c', YOLK = '#f7b71d', COBALT = '#2748c4',
-  PINK = '#f3a7b8', MINT = '#8ccdb2', SALMON = '#e39a8a', PINE = '#1c5a49', BIRCH = '#e3c193';
-const PAINTS = [TOMATO, YOLK, COBALT, PINK, MINT];
+export const INK = '#33203a', CREAM = '#f7ecd9', BIRCH = '#e3c193';
+export const PALETTES = { // tomato, yolk, cobalt, pink, mint: the five paints every toy is made of
+  toybox: ['#e2452c', '#f7b71d', '#2748c4', '#f3a7b8', '#8ccdb2'],
+  sorbet: ['#ff8a75', '#ffd873', '#7ba2ea', '#ffc2d6', '#aee3c8'],
+  orchard: ['#b23a22', '#dda335', '#2f6b57', '#dd936c', '#a7b765'],
+  arcade: ['#ff3a6b', '#ffcf1c', '#5a34d8', '#ff86d6', '#1fcfc0'],
+};
+export let [TOMATO, YOLK, COBALT, PINK, MINT] = PALETTES.toybox;
+let PAINTS = PALETTES.toybox;
 const DISPLAY = '"Bagel Fat One", sans-serif';
 
 let seed = 7;
-const rnd = (a = 1, b) => { // small seeded generator, so the grain is the same every visit
+export const rnd = (a = 1, b) => { // small seeded generator, so the grain is the same every visit
   seed = (seed * 16807) % 2147483647;
   const u = seed / 2147483647;
   return b === undefined ? u * a : a + u * (b - a);
@@ -25,9 +32,20 @@ export function paint(w, h, draw, repeat) {
   if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...repeat); }
   return t;
 }
-const once = fn => { const memo = new Map(); return (...k) => { const key = k.join('|'); if (!memo.has(key)) memo.set(key, fn(...k)); return memo.get(key); }; };
+const memos = [];
+const once = fn => { const memo = new Map(); memos.push(memo); return (...k) => { const key = k.join('|'); if (!memo.has(key)) memo.set(key, fn(...k)); return memo.get(key); }; };
+const scrap = v => { for (const x of [v].flat()) { if (x?.isMaterial) for (const m of [x.map, x.bumpMap, x.emissiveMap]) m?.dispose(); x?.dispose?.(); } };
+// Change the paint set. Rebuild the scene after, then call what this returns to free the old paint.
+export function setPaint(name) {
+  PAINTS = PALETTES[name] ?? PALETTES.toybox;
+  [TOMATO, YOLK, COBALT, PINK, MINT] = PAINTS;
+  const old = memos.flatMap(memo => [...memo.values()]);
+  for (const memo of memos) memo.clear();
+  glow.length = 0;
+  return () => old.forEach(scrap);
+}
 
-function grain(g, w, h, base = BIRCH) {
+export function grain(g, w, h, base = BIRCH) {
   g.fillStyle = base; g.fillRect(0, 0, w, h);
   const wobble = rnd(6), drift = rnd(20, 60);
   for (let y = -20; y < h + 20; y += rnd(3, 9)) {
@@ -66,99 +84,39 @@ export const painted = once((color, rough = 0.42) => new THREE.MeshPhysicalMater
 }));
 const raw = once(() => new THREE.MeshStandardMaterial({ map: paint(256, 256, grain), roughness: 0.75 }));
 const ink = once(() => new THREE.MeshPhysicalMaterial({ color: '#1d1222', roughness: 0.12, clearcoat: 1 }));
-const metal = once((color, rough) => new THREE.MeshStandardMaterial({ color, metalness: 1, roughness: rough }));
+export const metal = once((color, rough) => new THREE.MeshStandardMaterial({ color, metalness: 1, roughness: rough }));
 const glow = []; // [material, night strength]
-const glows = (m, k) => { glow.push([m, k]); m.emissiveIntensity = 0; return m; };
+export const glows = (m, k) => { glow.push([m, k]); m.emissiveIntensity = 0; return m; };
 export const setGlow = n => { for (const [m, k] of glow) m.emissiveIntensity = k * n; };
 
-const mesh = (geo, mat, x = 0, y = 0, z = 0, cast = true) => {
+export const mesh = (geo, mat, x = 0, y = 0, z = 0, cast = true) => {
   const m = new THREE.Mesh(geo, mat);
   m.position.set(x, y, z);
   m.castShadow = cast; m.receiveShadow = true;
   return m;
 };
-const group = (...kids) => { const g = new THREE.Group(); g.add(...kids); return g; };
+export const group = (...kids) => { const g = new THREE.Group(); g.add(...kids); return g; };
 const lathe = (pts, seg = 56) => new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(...p)), seg);
 // A disc from the lathe with softened edges
-const turned = once((r, h, b = 0.05) => {
+export const turned = once((r, h, b = 0.05) => {
   const p = [[0.0001, -h / 2]];
   for (let i = 0; i <= 6; i++) { const a = -Math.PI / 2 + i * Math.PI / 12; p.push([r - b + Math.cos(a) * b, -h / 2 + b + Math.sin(a) * b]); }
   for (let i = 0; i <= 6; i++) { const a = i * Math.PI / 12; p.push([r - b + Math.cos(a) * b, h / 2 - b + Math.sin(a) * b]); }
   p.push([0.0001, h / 2]);
   return lathe(p);
 });
-const sphere = once((r, seg = 40) => new THREE.SphereGeometry(r, seg, seg * 0.7 | 0));
+export const sphere = once((r, seg = 40) => new THREE.SphereGeometry(r, seg, seg * 0.7 | 0));
 function extrude(shape, depth, bevel = 0.03) {
   const g = new THREE.ExtrudeGeometry(shape, { depth: depth - bevel * 2, bevelSize: bevel, bevelThickness: bevel, bevelOffset: -bevel, bevelSegments: 3, curveSegments: 28 });
   g.translate(0, 0, -depth / 2 + bevel);
   return g;
 }
 
-// ---- room ----
-const roundRect = (w, h, r) => {
-  const s = new THREE.Shape(), x = w / 2, y = h / 2;
-  s.moveTo(-x + r, -y); s.lineTo(x - r, -y); s.absarc(x - r, -y + r, r, -Math.PI / 2, 0);
-  s.lineTo(x, y - r); s.absarc(x - r, y - r, r, 0, Math.PI / 2);
-  s.lineTo(-x + r, y); s.absarc(-x + r, y - r, r, Math.PI / 2, Math.PI);
-  s.lineTo(-x, -y + r); s.absarc(-x + r, -y + r, r, Math.PI, Math.PI * 1.5);
-  return s;
-};
-export function desk(D) {
-  const g = new THREE.Group();
-  const lino = paint(2048, 1024, (c, w, h) => {
-    c.fillStyle = SALMON; c.fillRect(0, 0, w, h);
-    const tones = ['#d98877', '#eeb0a1', '#cf7c6d', '#f3c0b0', '#e8a292', '#c9705f'];
-    for (let i = 0; i < 5200; i++) {
-      c.fillStyle = tones[Math.floor(rnd(6))];
-      c.globalAlpha = rnd(0.08, 0.34);
-      c.beginPath(); c.ellipse(rnd(w), rnd(h), rnd(4, 34), rnd(0.8, 3.4), rnd(-0.12, 0.12), 0, 7); c.fill();
-    }
-    c.globalAlpha = 1;
-  }, [1 / (D.x * 2), 1 / (D.z * 2)]);
-  lino.offset.set(0.5, 0.5);
-  const shape = roundRect(D.x * 2, D.z * 2, 0.7);
-  const layers = ['#e9cda1', '#b98a58', '#ecd2a8', '#a97b4c', '#e6c897', '#b98a58', '#e9cda1'];
-  const t = (D.thick - 0.05) / layers.length;
-  const lay = (depth, y, mat) => { const m = mesh(new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 16 }), mat, 0, y, 0); m.rotation.x = -Math.PI / 2; g.add(m); };
-  layers.forEach((c, i) => lay(t, -D.thick + i * t, new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 })));
-  lay(0.05, -0.05, [new THREE.MeshPhysicalMaterial({ map: lino, roughness: 0.55, clearcoat: 0.12, clearcoatRoughness: 0.5 }), new THREE.MeshStandardMaterial({ color: '#c9705f' })]);
-  return g;
-}
-export function wall(z) {
-  // Cut-paper wallpaper: scissor shapes in near greens, a few scraps of pink.
-  const tex = paint(2048, 1024, (g, w, h) => {
-    g.fillStyle = PINE; g.fillRect(0, 0, w, h);
-    const frond = (x, y, s, a, color) => {
-      g.save(); g.translate(x, y); g.rotate(a); g.scale(s, s); g.fillStyle = color;
-      g.beginPath(); g.moveTo(0, 130);
-      for (let k = 0; k < 5; k++) { const y0 = 100 - k * 48, r = 62 - k * 9; g.quadraticCurveTo(r * 1.5, y0 - 4, r, y0 - 46); g.quadraticCurveTo(r * 0.5, y0 - 30, 13, y0 - 40); }
-      g.quadraticCurveTo(0, -190, -13, -130);
-      for (let k = 4; k >= 0; k--) { const y0 = 100 - k * 48, r = 62 - k * 9; g.quadraticCurveTo(-r * 0.5, y0 - 30, -r, y0 - 46); g.quadraticCurveTo(-r * 1.5, y0 - 4, -10, y0); }
-      g.fill(); g.restore();
-    };
-    const greens = ['#24685499', '#174d3e', '#2b7560', '#164a3c'];
-    for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) {
-      const x = 256 + i * 512 + (j % 2) * 256, y = 256 + j * 512, k = i + j * 3;
-      g.fillStyle = greens[k % 2 ? 1 : 3];
-      g.beginPath(); g.arc(x, y + 30, 205, Math.PI, 0); g.lineTo(x + 205, y + 215); g.quadraticCurveTo(x, y + 235, x - 205, y + 215); g.fill();
-      frond(x, y + 35, 1.08, rnd(-0.16, 0.16), k % 5 === 3 ? '#3b8a72' : greens[2]);
-      if (x > 1700) { g.save(); g.translate(-w, 0); frond(x, y + 35, 1.08, 0, greens[2]); g.restore(); }
-      g.fillStyle = k % 3 === 0 ? '#d98a86' : '#3b8a72';
-      g.beginPath(); g.ellipse(x + 256 - (x > 1900 ? w : 0), y - 160, 21, 27, 0.4, 0, 7); g.fill();
-    }
-    for (let i = 0; i < 5000; i++) { g.fillStyle = `rgba(${rnd() > 0.5 ? '255,255,255' : '0,0,0'},.035)`; g.fillRect(rnd(w), rnd(h), rnd(1, 4), rnd(1, 4)); }
-  }, [3.4, 3.4]);
-  const m = mesh(new THREE.PlaneGeometry(44, 22), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 }), 0, 5, z, false);
-  const floor = mesh(new THREE.PlaneGeometry(60, 40), new THREE.MeshStandardMaterial({ color: '#123c31', roughness: 1 }), 0, -6, 10, false);
-  floor.rotation.x = -Math.PI / 2;
-  return group(m, floor);
-}
-
 // ---- loose toys ----
-const LETTERS = {
+const letters = () => ({
   the: [CREAM, INK], D: [COBALT, CREAM], E: [YOLK, INK], S: [TOMATO, CREAM], K: [MINT, INK],
   R: [TOMATO, CREAM], A: [YOLK, COBALT], T: [COBALT, PINK], L: [PINK, TOMATO],
-};
+});
 const face = once((text, bg, fg, wide, variant) => paint(wide ? 512 : 256, 256, (g, w, h) => {
   grain(g, w, h);
   const m = 20;
@@ -193,6 +151,7 @@ function marbleTex(i) {
   });
 }
 const marbleMat = once(i => { const map = marbleTex(i); return glows(new THREE.MeshPhysicalMaterial({ map, roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.02, emissive: '#fff', emissiveMap: map }), 0.55); });
+const jellyGeo = once(r => new THREE.SphereGeometry(r, 48, 34).rotateY(-Math.PI / 2));
 const JELLY = ['#ff5d73', '#35b7a5', '#ffb02e', '#6d74e8', '#f08ac0'];
 const jellyMat = once(i => {
   const color = JELLY[i % 5];
@@ -270,28 +229,120 @@ const meepleGeo = once(() => {
   return extrude(s, 0.2, 0.025);
 });
 
+// ---- china, bombs and the rest ----
+const smooth = (pts, n = 5) => new THREE.SplineCurve(pts.map(p => new THREE.Vector2(...p))).getPoints(pts.length * n).map(p => [Math.max(0.0001, p.x), p.y]);
+const vaseGeo = once(() => lathe([[0.0001, -0.6], ...smooth(VASE), [0.2, 0.6], [0.14, 0.42], [0.2, 0.3], [0.0001, 0.1]]));
+const vaseMat = once(i => { const [bg, fg, dot] = [[CREAM, COBALT, TOMATO], [TOMATO, CREAM, YOLK], [MINT, INK, CREAM]][i % 3];
+  return new THREE.MeshPhysicalMaterial({ roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.08, side: THREE.DoubleSide, map: paint(1024, 512, (g, w, h) => {
+    g.fillStyle = bg; g.fillRect(0, 0, w, h); g.strokeStyle = g.fillStyle = fg; g.lineWidth = 9;
+    for (const y of [0.3, 0.62, 0.66]) g.fillRect(0, h * y, w, 8);
+    for (let k = 0; k < 10; k++) { const x = (k + 0.5) * w / 10; g.beginPath(); g.moveTo(x, h * 0.6); g.quadraticCurveTo(x - 46, h * 0.47, x, h * 0.34); g.quadraticCurveTo(x + 46, h * 0.47, x, h * 0.6); g.stroke(); g.fillStyle = dot; g.beginPath(); g.arc(x, h * 0.47, 11, 0, 7); g.fill(); g.fillStyle = fg; }
+  }) }); });
+const plateGeo = once(() => lathe([[0.0001, -0.045], [0.26, -0.045], [0.32, -0.02], [0.5, 0.03], [0.52, 0.045], [0.48, 0.04], [0.3, -0.005], [0.0001, -0.012]]));
+const plateMat = once(c => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.2, clearcoat: 1, side: THREE.DoubleSide }));
+const china = c => plateMat(c);
+const pinMat = once(() => new THREE.MeshPhysicalMaterial({ roughness: 0.22, clearcoat: 1, map: paint(64, 512, (g, w, h) => { g.fillStyle = '#fbf6ea'; g.fillRect(0, 0, w, h); g.fillStyle = TOMATO; g.fillRect(0, h * 0.2, w, 20); g.fillRect(0, h * 0.27, w, 20); }) }));
+const pinGeo = once(() => { const g = lathe([[0.0001, -0.5], ...smooth(PIN), [0.0001, 0.51]]), p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < p.count; i++) uv.setY(i, p.getY(i) + 0.5); return g; });
+const ballMat = once(i => new THREE.MeshPhysicalMaterial({ roughness: 0.08, clearcoat: 1, map: paint(1024, 512, (g, w, h) => {
+  const [a, b] = [[COBALT, PINK], [TOMATO, YOLK], [INK, MINT]][i % 3]; g.fillStyle = a; g.fillRect(0, 0, w, h);
+  for (let k = 0; k < 26; k++) { g.strokeStyle = b; g.globalAlpha = rnd(0.1, 0.45); g.lineWidth = rnd(3, 26); const y = rnd(h), q = rnd(6); g.beginPath(); for (let x = -10; x <= w + 10; x += 16) g.lineTo(x, y + Math.sin(x / w * 6.283 * 2 + q) * 40); g.stroke(); }
+  g.globalAlpha = 1; g.fillStyle = '#120a16'; for (const [x, y] of [[490, 170], [535, 170], [512, 215]]) { g.beginPath(); g.ellipse(x, y, 13, 11, 0, 0, 7); g.fill(); }
+}) }));
+const balloonGeo = once(() => lathe([[0.0001, -0.62], [0.06, -0.6], [0.03, -0.55], ...smooth([[0.05, -0.53], [0.3, -0.3], [0.47, 0], [0.44, 0.28], [0.24, 0.48]]), [0.0001, 0.53]]));
+const balloonMat = once(c => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.12, clearcoat: 1, transparent: true, opacity: 0.9 }));
+const coinTop = once(() => paint(128, 128, (g, w) => { g.fillStyle = '#f0c14a'; g.fillRect(0, 0, w, w); g.strokeStyle = g.fillStyle = '#a8741a'; g.lineWidth = 6; g.beginPath(); g.arc(64, 64, 50, 0, 7); g.stroke(); g.beginPath(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, r = i % 2 ? 15 : 34; g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); } g.fill(); }));
+const coinMats = once(() => { const gold = o => new THREE.MeshStandardMaterial({ metalness: 0.75, roughness: 0.26, ...o }); return [gold({ color: '#eebc45' }), gold({ map: coinTop() }), gold({ map: coinTop() })]; });
+const coinGeo = once(() => new THREE.CylinderGeometry(COIN.r, COIN.r, COIN.h, 32));
+const sparkMat = once(() => new THREE.MeshBasicMaterial({ color: '#ffe27a' }));
+function bomb() {
+  const curve = new THREE.CatmullRomCurve3([[0, 0.38, 0], [0.02, 0.5, 0], [0.11, 0.57, 0.02], [0.2, 0.55, 0.05]].map(p => new THREE.Vector3(...p)));
+  const g = group(mesh(sphere(0.36), ink()), mesh(turned(0.13, 0.1, 0.03), metal('#e3b04b', 0.25), 0, 0.36, 0), mesh(new THREE.TubeGeometry(curve, 14, 0.026, 8), painted(CREAM)));
+  for (const s of [-1, 1]) { g.add(mesh(sphere(0.075, 20), painted(CREAM), s * 0.13, 0.08, 0.3), mesh(sphere(0.035, 12), ink(), s * 0.115, 0.07, 0.37)); const brow = mesh(boxGeo(0.16, 0.035, 0.03, 0.01), painted(TOMATO), s * 0.14, 0.19, 0.315); brow.rotation.z = s * 0.45; g.add(brow); }
+  const spark = mesh(new THREE.OctahedronGeometry(0.09), sparkMat(), 0.2, 0.56, 0.05, false);
+  spark.visible = false; g.add(spark); g.userData.spark = spark;
+  return g;
+}
+function pig() {
+  const skin = painted(PINK, 0.25), body = mesh(sphere(0.42, 48), skin, 0, 0.02, 0), g = group(body);
+  body.scale.set(1.25, 1, 1);
+  const snout = mesh(turned(0.15, 0.16, 0.04), skin, 0.55, 0.02, 0); snout.rotation.z = Math.PI / 2; g.add(snout);
+  for (const s of [-1, 1]) {
+    g.add(mesh(sphere(0.03, 10), ink(), 0.635, 0.02, s * 0.05), mesh(sphere(0.045, 14), ink(), 0.42, 0.17, s * 0.19));
+    const ear = mesh(new THREE.ConeGeometry(0.1, 0.2, 20), skin, 0.26, 0.41, s * 0.2); ear.rotation.set(s * 0.45, 0, -0.35); g.add(ear);
+    for (const x of [-0.24, 0.24]) g.add(mesh(turned(0.1, 0.2, 0.03), skin, x, -0.4, s * 0.17));
+  }
+  const tail = mesh(new THREE.TorusGeometry(0.07, 0.022, 8, 20, 5), skin, -0.55, 0.08, 0); tail.rotation.y = 0.5;
+  g.add(tail, mesh(boxGeo(0.22, 0.02, 0.04, 0.008), ink(), 0, 0.425, 0));
+  return g;
+}
+function magnet() {
+  const s = new THREE.Shape(); s.moveTo(-0.42, -0.2); s.lineTo(-0.42, 0); s.absarc(0, 0, 0.42, Math.PI, 0, true); s.lineTo(0.42, -0.2); s.lineTo(0.16, -0.2); s.lineTo(0.16, 0); s.absarc(0, 0, 0.16, 0, Math.PI); s.lineTo(-0.16, -0.2);
+  const g = group(mesh(extrude(s, 0.24), painted(TOMATO, 0.25)));
+  for (const k of [-1, 1]) g.add(mesh(boxGeo(0.26, 0.22, 0.24, 0.02), metal('#dfe3ea', 0.2), k * 0.29, -0.3, 0));
+  return g;
+}
+const insides = once(kind => new THREE.MeshStandardMaterial({ color: kind === 'china' ? '#fffaf0' : '#e8c896', roughness: kind === 'china' ? 0.5 : 0.95 }));
+function shardColor(of) {
+  const i = of.index ?? 0;
+  switch (of.kind) {
+    case 'vase': return [CREAM, TOMATO, MINT][i % 3];
+    case 'plate': return [CREAM, PINK, MINT, YOLK][i % 4];
+    case 'pig': return PINK;
+    case 'pin': return '#fbf6ea';
+    case 'domino': return lerpPaint((i % 20) / 19).getStyle();
+    case 'plank': return PAINTS[(i + 3) % 5];
+    case 'block': return (letters()[of.text] ?? [PAINTS[i % 5]])[0];
+    default: return PAINTS[(i + { drum: 2, arch: 1 }[of.kind] | 0) % 5];
+  }
+}
+function shard(item) {
+  const pos = [], groups = [[], []];
+  for (const f of item.faces) for (let i = 1; i + 1 < f.pts.length; i++) groups[+f.cut].push(f.pts[0], f.pts[i], f.pts[i + 1]);
+  const geo = new THREE.BufferGeometry();
+  groups.forEach((g, k) => { geo.addGroup(pos.length / 3, g.length, k); for (const p of g) pos.push(p.x, p.y, p.z); });
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.computeVertexNormals();
+  const fine = ['vase', 'plate', 'pig', 'pin'].includes(item.of.kind), out = fine ? china(shardColor(item.of)) : chip(shardColor(item.of));
+  const m = mesh(geo, [out, insides(fine ? 'china' : 'wood')]);
+  m.userData.own = geo;
+  return m;
+}
+const chip = once(c => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.42, clearcoat: 0.35, side: THREE.DoubleSide }));
+
 export function toy(item) {
   const i = item.index ?? 0;
   switch (item.kind) {
     case 'block': {
-      const [bg, fg] = LETTERS[item.text] ?? [PAINTS[i % 5], CREAM], wide = item.w > 1;
-      const k = item.text.charCodeAt(0);
+      const [bg, fg] = letters()[item.text] ?? [PAINTS[i % 5], CREAM, i], wide = item.w > 1;
+      const k = item.text ? item.text.charCodeAt(0) + i : i * 3;
       const side = n => faceMat('', PAINTS[(k + n) % 5], PAINTS[(k + n + 2) % 5], 0, (k + n) % 4);
-      const front = faceMat(item.text, bg, fg, wide ? 1 : 0, 0);
+      const front = faceMat(item.text, bg, fg, wide ? 1 : 0, i % 4);
       const flat = wide ? raw() : side(2);
       return mesh(boxGeo(item.w, BLOCK, BLOCK, 0.05), [side(0), side(1), flat, wide ? raw() : side(3), front, front]);
     }
     case 'domino': {
-      const c = lerpPaint(i / 19).getStyle(), edge = painted(c, 0.32);
+      const c = lerpPaint((i % 20) / 19).getStyle(), edge = painted(c, 0.32);
       const f = pips(i % 6 + 1, c);
       return mesh(boxGeo(DOMINO.x, DOMINO.y, DOMINO.z, 0.03), [f, f, edge, edge, edge, edge]);
     }
     case 'marble': return mesh(sphere(MARBLE), marbleMat(i % 7));
-    case 'jelly': { const m = mesh(sphere(item.r ?? 0.5, 56), jellyMat(i % 5)); m.geometry = m.geometry.clone().rotateY(-Math.PI / 2); return m; }
+    case 'jelly': return mesh(jellyGeo(Math.round((item.r ?? 0.5) * 50) / 50), jellyMat(i % 5));
     case 'drum': return mesh(turned(0.45, 0.9, 0.05), painted(PAINTS[(i + 2) % 5]));
     case 'arch': return mesh(archGeo(), painted(PAINTS[(i + 1) % 5]));
     case 'wedge': return mesh(wedgeGeo(), painted(PAINTS[i % 5]));
     case 'meeple': return mesh(meepleGeo(), painted([TOMATO, YOLK, COBALT][i % 3]));
+    case 'shard': return shard(item);
+    case 'vase': return mesh(vaseGeo(), vaseMat(i % 3));
+    case 'plate': return mesh(plateGeo(), plateMat([CREAM, PINK, MINT, YOLK][i % 4]));
+    case 'pig': return pig();
+    case 'pin': return mesh(pinGeo(), pinMat());
+    case 'ball': return mesh(sphere(0.42, 48), ballMat(i % 3));
+    case 'shot': return mesh(sphere(0.2, 32), metal('#4a4a58', 0.3));
+    case 'bomb': return bomb();
+    case 'coin': return mesh(coinGeo(), coinMats());
+    case 'magnet': return magnet();
+    case 'plank': { const c = PAINTS[(i + 3) % 5], w = raw(); return mesh(boxGeo(item.w, item.h, item.d, 0.03), [w, w, painted(c), painted(c), w, w]); }
+    case 'balloon': { const c = PAINTS[i % 5]; const string = mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0, -0.6, 0], [0.05, -0.95, 0], [-0.04, -1.3, 0.03], [0.02, -1.6, 0]].map(p => new THREE.Vector3(...p))), 20, 0.01, 5), painted(CREAM)); return group(mesh(balloonGeo(), balloonMat(c)), string); }
     case 'roly': return group(mesh(rolyGeo(), rolyMat(i % 3)), birdFace(0.4, 0.64));
   }
 }
@@ -436,6 +487,36 @@ export function lamp(L) {
   return { g, head };
 }
 
+export function cannon(C) {
+  const barrel = new THREE.Group(), iron = painted(INK, 0.25), brass = metal('#e3b04b', 0.25);
+  const tube = mesh(lathe([[0.0001, -0.5], [0.2, -0.46], [0.34, -0.3], [0.36, -0.05], [0.28, 0.55], [0.27, 0.85], [0.34, 0.9], [0.34, 1.05], [0.21, 1.06], [0.2, 0.6], [0.0001, 0.6]]), iron);
+  tube.rotation.x = -Math.PI / 2; // the muzzle points away from the viewer at rest
+  barrel.add(tube, mesh(sphere(0.1, 20), brass, 0, 0, 0.56));
+  for (const z of [-0.95, -0.3, 0.18]) barrel.add(mesh(new THREE.TorusGeometry(z < -0.9 ? 0.34 : z < 0 ? 0.325 : 0.365, 0.035, 10, 40), brass, 0, 0, z));
+  barrel.position.y = C.y;
+  const spin = group(barrel, mesh(boxGeo(0.62, 0.22, 1.1, 0.06), painted(TOMATO), 0, 0.36, 0.1));
+  for (const s of [-1, 1]) {
+    spin.add(mesh(boxGeo(0.12, 0.5, 0.62, 0.05), painted(TOMATO), s * 0.38, 0.5, 0));
+    const w = mesh(turned(0.36, 0.14, 0.04), painted(YOLK), s * 0.54, 0.36, 0.05); w.rotation.z = Math.PI / 2; spin.add(w);
+    const hub = mesh(turned(0.12, 0.2, 0.04), painted(CREAM), s * 0.56, 0.36, 0.05); hub.rotation.z = Math.PI / 2; spin.add(hub);
+  }
+  spin.position.set(C.x, 0, C.z);
+  return { g: group(spin), spin, barrel };
+}
+export function trampoline(T) {
+  const top = paint(512, 512, (g, w) => { g.fillStyle = COBALT; g.fillRect(0, 0, w, w); g.translate(w / 2, w / 2); for (const [r, c] of [[205, PINK], [165, COBALT], [125, CREAM], [85, TOMATO], [40, YOLK]]) { g.fillStyle = c; g.beginPath(); g.arc(0, 0, r, 0, 7); g.fill(); } });
+  const bed = mesh(new THREE.CircleGeometry(T.r - 0.1, 64, 0, Math.PI * 2).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: top, roughness: 0.6 }), T.x, T.h - 0.02, T.z, false);
+  // Rings of triangles, so the bed can sag in the middle rather than hinge
+  const rings = 8, seg = 48, pos = [0, 0, 0], uv = [0.5, 0.5], idx = [];
+  for (let k = 1; k <= rings; k++) for (let i = 0; i < seg; i++) { const a = i / seg * 2 * Math.PI, r = k / rings; pos.push(Math.cos(a) * r * (T.r - 0.08), 0, Math.sin(a) * r * (T.r - 0.08)); uv.push(0.5 + Math.cos(a) * r / 2, 0.5 - Math.sin(a) * r / 2); const n = (i + 1) % seg, b = 1 + (k - 1) * seg, c = b - seg; if (k === 1) idx.push(0, b + n, b + i); else idx.push(c + i, c + n, b + i, c + n, b + n, b + i); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
+  bed.geometry = geo;
+  const rim = mesh(new THREE.TorusGeometry(T.r, 0.1, 16, 72).rotateX(Math.PI / 2), painted(YOLK, 0.3), T.x, T.h - 0.03, T.z), g = group(bed, rim);
+  for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; g.add(mesh(new THREE.CylinderGeometry(0.055, 0.07, T.h, 16), painted(INK), T.x + Math.cos(a) * T.r, T.h / 2, T.z + Math.sin(a) * T.r)); }
+  const p = geo.attributes.position, base = pos.filter((_, i) => i % 3 === 0).map((x, i) => 1 - Math.min(1, (x * x + pos[i * 3 + 2] ** 2) / (T.r - 0.08) ** 2));
+  return { g, sag: y => { for (let i = 0; i < p.count; i++) p.setY(i, y * base[i]); p.needsUpdate = true; } };
+}
+
 // ---- landscape tiles ----
 const tileTex = once(id => paint(256, 256, (g, w) => {
   const edges = TILES[id], c = w / 2, mid = [[c, -6], [w + 6, c], [c, w + 6], [-6, c]];
@@ -488,7 +569,7 @@ export function studio(renderer) {
   s.background = new THREE.Color('#5f6d66');
   const card = (w, h, x, y, z, color, k) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); s.add(m); };
   card(5, 7, -9, 6, 5, '#fff1da', 9); card(0.35, 7.2, -8.8, 5.9, 4.9, '#40524a', 1); card(5.2, 0.35, -8.8, 5.9, 4.9, '#40524a', 1);
-  card(9, 3, 7, 9, 3, '#dfeaff', 3); card(30, 14, 0, -8, 0, SALMON, 0.8); card(30, 12, 0, 4, -14, PINE, 1);
+  card(9, 3, 7, 9, 3, '#dfeaff', 3); card(30, 14, 0, -8, 0, '#d99a86', 0.8); card(30, 12, 0, 4, -14, '#3c5a55', 1);
   const p = new THREE.PMREMGenerator(renderer), env = p.fromScene(s, 0.02).texture;
   p.dispose();
   return env;

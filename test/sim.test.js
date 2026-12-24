@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { createSim, STAIRS, STEP, GRAVITY, CRADLE, DESK, cellPos } from '../src/sim.js';
+import { table, TEMPLATES, GROUPS, BIG } from '../src/tables.js';
 
 const run = (sim, s) => { for (let i = 0; i < s / STEP; i++) sim.step(); };
 const of = (sim, kind) => [...sim.items].filter(i => i.kind === kind);
@@ -141,4 +142,85 @@ test('tiles lay, turn, match and clear; a meeple hops on', async () => {
   assert.ok(sim.cells.every(x => x.tile == null));
   run(sim, 1);
   assert.ok(m.p.y < 0.36);
+});
+
+const settled = (sim, slack) => {
+  for (const it of sim.items) {
+    if (['marble', 'balloon'].includes(it.kind)) continue;
+    assert.ok(!it.broken, `${sim.plan.id}: ${it.kind} broke by itself`);
+    assert.ok(it.p.distanceTo(it.home.p) < slack, `${sim.plan.id}: ${it.kind} ${it.index} drifted ${it.p.distanceTo(it.home.p).toFixed(2)} from ${it.home.p.toArray().map(n => n.toFixed(1))}`);
+  }
+};
+const spread = t => {
+  const rects = [...t.plan.map(([k, x, z]) => ({ k, x, z, ...(BIG[k] ?? GROUPS[k]) })), { k: 'button', ...t.button, w: 1.8, d: 1.8 }];
+  rects.forEach((a, i) => rects.slice(i + 1).forEach(b => assert.ok(Math.abs(a.x - b.x) >= (a.w + b.w) / 2 || Math.abs(a.z - b.z) >= (a.d + b.d) / 2, `${t.id}: ${a.k} ${a.x},${a.z} overlaps ${b.k} ${b.x},${b.z}`)));
+};
+for (const id of Object.keys(TEMPLATES)) test(`template ${id} stands still`, async () => {
+  if (id !== 'toys') spread(table(id)); // the toy desk is packed closer, by hand
+  const sim = await createSim(undefined, table(id));
+  run(sim, 4);
+  settled(sim, 0.12);
+  sim.free();
+});
+
+test('random tables are repeatable, never overlap and stand still', async () => {
+  for (let seed = 1; seed <= 24; seed++) {
+    const t = table(`t-${seed}`);
+    assert.deepEqual(table(`t-${seed}`), t);
+    spread(t);
+    const sim = await createSim(undefined, t);
+    run(sim, 3);
+    settled(sim, 0.12);
+    sim.free();
+  }
+});
+
+test('china breaks when dropped, coins spill, and tidying mends it', async () => {
+  const seen = [];
+  const sim = await createSim((e, d) => e === 'break' && seen.push(d.item.kind), table('tea'));
+  run(sim, 0.5);
+  const pig = of(sim, 'pig')[0];
+  pig.body.setTranslation({ x: 0, y: 4, z: 2.6 }, true);
+  run(sim, 1.5);
+  assert.ok(seen.includes('pig'));
+  assert.ok(of(sim, 'coin').length >= 9 && of(sim, 'shard').length > 12);
+  sim.tidy();
+  run(sim, 4);
+  assert.equal(of(sim, 'shard').length, 0);
+  settled(sim, 0.12);
+});
+
+test('wood only shatters when everything is breakable', async () => {
+  for (const fragile of ['china', 'all']) {
+    const sim = await createSim(undefined, table('siege'));
+    sim.setRules({ fragile });
+    run(sim, 0.5);
+    sim.light(of(sim, 'bomb').at(-1), 0.1);
+    run(sim, 2.5);
+    assert.equal(of(sim, 'shard').length > 8, fragile === 'all', `${fragile}: ${of(sim, 'shard').length} shards`);
+    assert.ok([...sim.items].every(i => i.p.toArray().every(Number.isFinite)));
+    sim.free();
+  }
+});
+
+test('the cannon hits, bombs chain, and gravity changes hold together', async () => {
+  const sim = await createSim(undefined, table('siege'));
+  run(sim, 0.3);
+  assert.ok(sim.fire());
+  run(sim, 2);
+  assert.ok([...sim.items].some(i => i.kind === 'block' && i.p.distanceTo(i.home.p) > 0.3) || [...sim.items].some(i => i.kind === 'drum' && i.p.distanceTo(i.home.p) > 0.3), 'shot missed everything');
+  sim.light(of(sim, 'bomb')[0], 0.1);
+  run(sim, 2);
+  assert.ok(of(sim, 'bomb').filter(b => b.broken).length >= 3);
+  for (const gravity of ['space', 'moon', 'jupiter', 'earth']) { sim.setRules({ gravity, bouncy: gravity === 'moon' }); sim.rattle(1); run(sim, 1.5); }
+  assert.ok([...sim.items].every(i => i.p.toArray().every(Number.isFinite)));
+});
+
+test('a held magnet gathers coins', async () => {
+  const sim = await createSim(undefined, table('lounge'));
+  run(sim, 0.3);
+  const m = of(sim, 'magnet')[0], c = of(sim, 'coin').at(-1).home.p;
+  sim.grab(m, EYE, toward(...m.p.toArray()), new Vector3(0, -0.6, -1));
+  hold(sim, toward(c.x, 1.4, m.home.p.z), 1.5);
+  assert.ok(of(sim, 'coin').filter(k => k.p.y > 0.7).length >= 3);
 });
