@@ -457,8 +457,9 @@ async function start() {
   const lights = () => setLook({ mood: LIGHT[state.look.mood].night === 1 ? 'afternoon' : 'night' });
   const surprise = () => setTable(randomId());
   const add = kind => { if (!busy && !sim.tidying) { sim.add(kind, kind === 'domino' ? { yaw: 0 } : {}); sound.play('pop'); } };
-  const close = () => { if ($('box').hidden) return; panel.close(); $('open').setAttribute('aria-expanded', false); $('open').focus(); resize(); };
-  const toggleBox = () => { if (!$('box').hidden) return close(); panel.open(); $('open').setAttribute('aria-expanded', true); resize(); };
+  let opener = document.body;
+  const close = () => { if ($('box').hidden) return; panel.close(); $('open').setAttribute('aria-expanded', false); opener.focus(); resize(); };
+  const toggleBox = () => { if (!$('box').hidden) return close(); opener = document.activeElement; panel.open(); $('open').setAttribute('aria-expanded', true); resize(); };
   const panel = createPanel($('box'), { state, thumb, act: { table: setTable, surprise, look: setLook, rules: setRules, add, close } });
   $('box').addEventListener('pointerdown', () => wakeUp());
   function pump() { if (!stairs) return; learned.add('pump'); press = 1; if (sim.pump()) sound.play('whoosh', { x: PUMP.x }); else sound.play('press', { x: PUMP.x }); }
@@ -467,6 +468,8 @@ async function start() {
   const bind = (id, fn) => $(id).addEventListener('click', () => { wakeUp(); fn(); });
   bind('tidy', tidy); bind('drop', drop); bind('lights', lights); bind('shuffle', surprise); bind('open', toggleBox); bind('rattle', () => rattle(1));
   bind('sound', () => { muted = !muted; sound.mute(muted); $('sound').setAttribute('aria-pressed', muted); });
+  // A mouse or touch click must not leave a button focused, or Space would press it again instead of rattling.
+  for (const capture of [true, false]) addEventListener('click', e => { if (e.detail) document.activeElement.blur(); }, capture);
   addEventListener('keydown', e => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (busy || (e.key === ' ' && e.target.tagName === 'BUTTON')) return;
