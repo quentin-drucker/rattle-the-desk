@@ -14,7 +14,7 @@ Nothing to install, nothing to win. Turn your sound on.
 
 ## See it in 49 seconds
 
-SHOWCASE_VIDEO
+https://github.com/user-attachments/assets/7226aecf-51b0-4d29-abf4-19077dc6fc79
 
 ## Pick a table
 
