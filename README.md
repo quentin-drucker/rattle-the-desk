@@ -4,7 +4,7 @@
 
 **A desk full of toys to throw, topple, blow up and tidy away.**
 
-[![Toys leaping off a rattled desk, a row of bombs, a smashed piggy bank and toys floating in a lava-lit room](docs/loop.webp)](https://quentin-drucker.github.io/rattle-the-desk/)
+[![A row of bombs blows the letter blocks to pieces in slow motion, then they fly back together to spell Rattle the Desk](docs/loop.webp)](https://quentin-drucker.github.io/rattle-the-desk/)
 
 [<img src="docs/play.webp" alt="Play in your browser" width="330">](https://quentin-drucker.github.io/rattle-the-desk/)
 
@@ -12,9 +12,13 @@ Nothing to install, nothing to win. Turn your sound on.
 
 </div>
 
-## See it in 49 seconds
+## See it in 26 seconds
 
-https://github.com/user-attachments/assets/7226aecf-51b0-4d29-abf4-19077dc6fc79
+https://github.com/user-attachments/assets/7c15fb25-3b19-4cb1-9278-1175f23fa3b9
+
+| | | |
+|:---:|:---:|:---:|
+| ![A marble bouncing down the xylophone stairs, lighting up each bar](docs/clip-stairs.webp)<br>**Play the marble stairs** | ![One poke topples a rainbow row of dominoes](docs/clip-dominoes.webp)<br>**Topple a row with one poke** | ![Cannonballs knock a block castle apart before a bomb bursts it](docs/clip-castle.webp)<br>**Bring down the castle** |
 
 ## Pick a table
 
