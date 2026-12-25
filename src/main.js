@@ -612,7 +612,9 @@ async function start() {
 
   // A shared link wins over what was on the desk last time.
   const link = location.hash.slice(1), shared = link && table(link).id === link && link !== saved.id;
-  await setTable(shared ? link : saved.id, shared ? null : saved.look, true);
+  const opening = shared ? table(link).look : saved.look;
+  // Every visit opens lamp-lit, whatever the light was last time. Party tables are already dark.
+  await setTable(shared ? link : saved.id, opening.mood === 'party' ? opening : { ...opening, mood: 'night', lamps: { ...opening.lamps, desk: true } }, true);
   requestAnimationFrame(frame);
   addEventListener('hashchange', () => { const id = location.hash.slice(1); if (id !== state.id && table(id).id === id) setTable(id); });
   if (import.meta.env.DEV) window.desk = { get sim() { return sim; }, get busy() { return busy; }, state, setTable, setLook, setRules, renderer, camera, look, rattle, lights, get quality() { return quality; }, get slow() { return slow; } };
