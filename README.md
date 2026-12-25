@@ -14,7 +14,7 @@ Nothing to install, nothing to win. Turn your sound on.
 
 ## See it in 26 seconds
 
-TRAILER
+https://github.com/user-attachments/assets/7c15fb25-3b19-4cb1-9278-1175f23fa3b9
 
 | | | |
 |:---:|:---:|:---:|
